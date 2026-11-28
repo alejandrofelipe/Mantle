@@ -10,6 +10,7 @@ import com.mojang.blaze3d.systems.CommandEncoder;
 import com.mojang.blaze3d.systems.GpuDevice;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.textures.GpuTexture;
+import net.minecraft.client.Minecraft;
 import org.lwjgl.opengl.GL;
 import org.lwjgl.opengl.GL32C;
 import org.lwjgl.opengl.GL44;
@@ -33,7 +34,7 @@ public class RenderTargetCapture {
 
   /**
    * Reads the color texture of the given target into a new image, flipped so the top row comes first.
-   * Must be called on the render thread, outside a render pass.
+   * Must be called on the render thread, outside a render pass; on backends other than OpenGL also between frames (see {@link #awaitSubmit}).
    * @param target     Render target to read
    * @param keepAlpha  If true, keeps the alpha channel as rendered; if false, forces every pixel opaque like vanilla screenshots
    * @return  Image with the target contents, caller is responsible for closing it
@@ -87,8 +88,17 @@ public class RenderTargetCapture {
     }
   }
 
-  /** Submits the commands recorded so far, including the copy, and blocks until the GPU finished them (any backend but OpenGL) */
+  /**
+   * Submits the commands recorded so far, including the copy, and blocks until the GPU finished them (any backend but OpenGL).
+   * Precondition: called between frames, as {@code Minecraft#runTick} runs the client tick before {@code renderFrame} acquires the window
+   * surface. Inside a frame (surface acquired, between {@code acquireNextTexture} and {@code present}) this would submit half a frame, so it
+   * fails instead.
+   */
   private static void awaitSubmit(CommandEncoder encoder) {
+    if (Minecraft.getInstance().windowSurface().isAcquired()) {
+      throw new IllegalStateException("Cannot capture a render target on " + RenderSystem.getDevice().getDeviceInfo().backendName()
+                                      + " inside a frame (window surface acquired); capture between frames, e.g. from a client tick");
+    }
     try (GpuFence fence = encoder.createFence()) {
       encoder.submit();
       if (!fence.awaitCompletion(FENCE_TIMEOUT_NANOS)) {

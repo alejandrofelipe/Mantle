@@ -39,9 +39,19 @@ public record UiTestContext(Minecraft mc) {
     return mc.screen;
   }
 
-  /** Opens the screen, or closes the open one with null */
+  /**
+   * Opens the screen, or closes the open one with null. Closing while a container menu is open closes it like a player does (Escape,
+   * {@code LocalPlayer#closeContainer}): the server is told too. Closing only the screen left the menu open on the server, where the player's
+   * {@code containerMenu} is the only menu synced each tick, so armor set later (only the inventory menu has those slots) never reached the
+   * client while the player stayed in range of the block (flaky {@code trimmed_armor} after the station scenarios in tag subsets).
+   */
   public void setScreen(@Nullable Screen screen) {
-    mc.setScreen(screen);
+    LocalPlayer player = mc.player;
+    if (screen == null && player != null && player.containerMenu != player.inventoryMenu) {
+      player.closeContainer();
+    } else {
+      mc.setScreen(screen);
+    }
   }
 
   /** The render target the game draws its frames into */

@@ -10,10 +10,14 @@ import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.SimpleContainer;
+import net.minecraft.world.SimpleMenuProvider;
 import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.inventory.ChestMenu;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.phys.Vec3;
+import org.jspecify.annotations.Nullable;
 import org.lwjgl.glfw.GLFW;
 import org.lwjgl.glfw.GLFWCharCallback;
 import org.lwjgl.glfw.GLFWCursorPosCallback;
@@ -370,6 +374,85 @@ final class UiTestSelfChecks {
     public void cleanup(UiTestContext ctx) {
       ctx.clearInventory();
     }
+  }
+
+  /**
+   * {@link UiTestContext#setScreen} with null closes an open container menu on the server too, like Escape. The server syncs only the player's
+   * {@code containerMenu} each tick, and armor slots exist only in the inventory menu, so with a menu left open on the server armor set
+   * afterwards never reaches the client. The server opens a chest menu (control: the client shows it), the scenario closes it through the
+   * context and the server puts a helmet on: the client must see the helmet, and the server must be back on the inventory menu.
+   */
+  static final class MenuCloseScenario implements UiTestScenario {
+    @Nullable
+    private String openFailure;
+
+    @Override
+    public Identifier id() {
+      return Mantle.getResource("menu_close");
+    }
+
+    @Override
+    public Set<String> tags() {
+      return Set.of(UiTestTags.SUITE, UiTestTags.SMOKE, UiTestTags.GUI);
+    }
+
+    @Override
+    public void prepare(UiTestContext ctx) {
+      ctx.setScreen(null);
+      ctx.clearInventory();
+      UUID id = ctx.player().getUUID();
+      // a chest menu over a plain container: it stays valid wherever the player is, like a block menu while in range
+      ctx.runOnServer(() -> serverPlayer(ctx, id).openMenu(new SimpleMenuProvider(
+        (containerId, inventory, player) -> ChestMenu.threeRows(containerId, inventory, new SimpleContainer(27)), Component.literal("uitest menu_close"))));
+    }
+
+    @Override
+    public int prepareSettleTicks() {
+      return 10;
+    }
+
+    @Override
+    public void open(UiTestContext ctx) {
+      LocalPlayer player = ctx.player();
+      openFailure = player.containerMenu instanceof ChestMenu ? null : "control: the chest menu did not open on the client, container menu " + player.containerMenu;
+      ctx.setScreen(null);
+      UUID id = player.getUUID();
+      ctx.runOnServer(() -> serverPlayer(ctx, id).setItemSlot(EquipmentSlot.HEAD, new ItemStack(Items.IRON_HELMET)));
+    }
+
+    @Override
+    public int settleTicks() {
+      return 20;
+    }
+
+    @Override
+    public void close(UiTestContext ctx) {
+      List<String> problems = new ArrayList<>();
+      if (openFailure != null) {
+        problems.add(openFailure);
+      }
+      LocalPlayer player = ctx.player();
+      if (!player.getItemBySlot(EquipmentSlot.HEAD).is(Items.IRON_HELMET)) {
+        problems.add("the helmet set after closing the menu did not reach the client, head holds " + player.getItemBySlot(EquipmentSlot.HEAD));
+      }
+      ServerPlayer server = serverPlayer(ctx, player.getUUID());
+      if (server.containerMenu != server.inventoryMenu) {
+        problems.add("the server still has the menu open: " + server.containerMenu);
+      }
+      if (!problems.isEmpty()) {
+        throw new IllegalStateException("setScreen(null): " + String.join("; ", problems));
+      }
+    }
+
+    @Override
+    public void cleanup(UiTestContext ctx) {
+      ctx.setScreen(null);
+      ctx.clearInventory();
+    }
+  }
+
+  private static ServerPlayer serverPlayer(UiTestContext ctx, UUID id) {
+    return Objects.requireNonNull(ctx.serverLevel().getServer().getPlayerList().getPlayer(id), "uitest: no server player");
   }
 
   /**

@@ -4,6 +4,7 @@ import com.google.gson.GsonBuilder;
 import com.mojang.blaze3d.platform.NativeImage;
 import com.google.common.base.Suppliers;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.AccessibilityOnboardingScreen;
 import net.minecraft.client.gui.screens.BackupConfirmScreen;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.tutorial.TutorialSteps;
@@ -96,6 +97,8 @@ public class UiTestSuite {
   private int phaseTicks = 0;
   private int scenarioTicks = 0;
   private int suiteTicks = 0;
+  /** Whether the first-launch accessibility onboarding screen was seen (logged once) */
+  private boolean onboardingSkipped = false;
   /** Ticks of the current modifier key hold, and of all holds, see {@link #trackModifier} */
   private int heldTicks = 0;
   private int modifierTicks = 0;
@@ -270,6 +273,16 @@ public class UiTestSuite {
           }
           if (screen instanceof BackupConfirmScreen backupScreen) {
             handleBackupScreen(backupScreen);
+            return;
+          }
+          // a fresh run dir (options.txt without onboardAccessibility:false) opens the first-launch accessibility screen
+          // before quick play; its Continue button is onClose(): fade out, mark onboarding finished, go on to the world
+          if (screen instanceof AccessibilityOnboardingScreen onboardingScreen) {
+            if (!onboardingSkipped) {
+              onboardingSkipped = true;
+              Mantle.logger.info("uitest: skipping the first-launch accessibility onboarding screen");
+            }
+            onboardingScreen.onClose();
             return;
           }
           // a screen that blocks quick play (world upgrade prompt, error screen, ...) shows in the log instead of a silent hang

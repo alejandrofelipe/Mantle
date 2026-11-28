@@ -5,7 +5,9 @@ import com.mojang.blaze3d.platform.NativeImage;
 import com.google.common.base.Suppliers;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.AccessibilityOnboardingScreen;
+import it.unimi.dsi.fastutil.booleans.BooleanConsumer;
 import net.minecraft.client.gui.screens.BackupConfirmScreen;
+import net.minecraft.client.gui.screens.ConfirmScreen;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.tutorial.TutorialSteps;
 import net.minecraft.network.chat.contents.TranslatableContents;
@@ -71,6 +73,8 @@ public class UiTestSuite {
   public static final String FILTER_RESULT = "mantle:filter";
   /** Backup prompt titles of a plain world upgrade, the only prompts the suite confirms ({@code LevelSummary.BackupStatus}) */
   private static final Set<String> PLAIN_UPGRADE_PROMPTS = Set.of("selectWorld.backupQuestion.file_fixing_required", "selectWorld.backupQuestion.snapshot");
+  /** Title of the confirm screen 26.2 shows after a file fixing upgrade ({@code WorldOpenFlows#upgradeAndOpenWorld}), answered with "join now" */
+  private static final String UPGRADE_DONE_PROMPT = "upgradeWorld.done";
   /**
    * Entity tag (as in {@code /tag} or {@code Tags:[...]} in {@code /summon}) exempting a {@link Mob} from the suite's
    * mob blocking; a scenario that needs a mob adds it before spawning, e.g. {@code mob.addTag(ALLOW_MOB_TAG)}.
@@ -273,6 +277,16 @@ public class UiTestSuite {
           }
           if (screen instanceof BackupConfirmScreen backupScreen) {
             handleBackupScreen(backupScreen);
+            return;
+          }
+          // 26.2: a file fixing upgrade (confirmed by handleBackupScreen) ends on a "join now" prompt
+          if (screen instanceof ConfirmScreen confirmScreen && isUpgradeDonePrompt(titleKey(confirmScreen))) {
+            Mantle.logger.info("uitest: world upgrade done; joining the world");
+            try {
+              ((BooleanConsumer) CONFIRM_CALLBACK.get().get(confirmScreen)).accept(true);
+            } catch (ReflectiveOperationException e) {
+              throw new IllegalStateException("uitest: cannot confirm the finished world upgrade", e);
+            }
             return;
           }
           // a fresh run dir (options.txt without onboardAccessibility:false) opens the first-launch accessibility screen
@@ -551,7 +565,7 @@ public class UiTestSuite {
    */
   private void handleBackupScreen(BackupConfirmScreen screen) {
     String title = screen.getTitle().getString();
-    String key = screen.getTitle().getContents() instanceof TranslatableContents translatable ? translatable.getKey() : "";
+    String key = titleKey(screen);
     if (!isPlainUpgradePrompt(key)) {
       Mantle.logger.error("uitest: world prompt '{}' ({}); only a plain upgrade proceeds", title, key);
       results.put(SETUP_RESULT, "fail: world prompt '" + title + "' (" + key + "), only a plain upgrade proceeds");
@@ -570,6 +584,16 @@ public class UiTestSuite {
   /** Checks if a backup prompt, by the translation key of its title, is a plain world upgrade the suite may confirm */
   public static boolean isPlainUpgradePrompt(String titleKey) {
     return PLAIN_UPGRADE_PROMPTS.contains(titleKey);
+  }
+
+  /** Checks if a confirm screen, by the translation key of its title, is the "upgrade done, join now" prompt that follows a plain upgrade */
+  public static boolean isUpgradeDonePrompt(String titleKey) {
+    return UPGRADE_DONE_PROMPT.equals(titleKey);
+  }
+
+  /** Translation key of a screen title, or an empty string for a literal title */
+  private static String titleKey(Screen screen) {
+    return screen.getTitle().getContents() instanceof TranslatableContents translatable ? translatable.getKey() : "";
   }
 
   /**
@@ -642,6 +666,17 @@ public class UiTestSuite {
       return field;
     } catch (ReflectiveOperationException e) {
       throw new IllegalStateException("uitest: BackupConfirmScreen has no field onProceed", e);
+    }
+  });
+
+  /** {@link ConfirmScreen#callback}, resolved once on first use */
+  private static final Supplier<Field> CONFIRM_CALLBACK = Suppliers.memoize(() -> {
+    try {
+      Field field = ConfirmScreen.class.getDeclaredField("callback");
+      field.setAccessible(true);
+      return field;
+    } catch (ReflectiveOperationException e) {
+      throw new IllegalStateException("uitest: ConfirmScreen has no field callback", e);
     }
   });
 

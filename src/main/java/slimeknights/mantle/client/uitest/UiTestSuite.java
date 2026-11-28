@@ -213,7 +213,7 @@ public class UiTestSuite {
     // a forced graphics backend that fails to start makes vanilla fall back to the other one, which would pass for a run on the forced backend
     String backend = RenderSystem.getDevice().getDeviceInfo().backendName();
     String expectedBackend = System.getProperty(BACKEND_PROPERTY);
-    if (expectedBackend != null && !expectedBackend.isBlank() && !"default".equalsIgnoreCase(expectedBackend) && !expectedBackend.equalsIgnoreCase(backend)) {
+    if (backendMismatch(expectedBackend, backend)) {
       problems.add("graphics backend is " + backend + ", expected " + expectedBackend);
     }
     Mantle.logger.info("uitest: graphics backend {}", backend);
@@ -602,6 +602,16 @@ public class UiTestSuite {
     return UPGRADE_DONE_PROMPT.equals(titleKey);
   }
 
+  /**
+   * Checks if the backend the game started on is not the one the run was forced to: vanilla falls back to the other backend when the
+   * preferred one fails to start ({@code BackendCreationException}), which would pass for a run on the forced backend.
+   * @param expected  {@link #BACKEND_PROPERTY} value ({@code opengl}, {@code vulkan}); null, blank or {@code default} expects nothing
+   * @param actual    {@code DeviceInfo#backendName()} ({@code OpenGL}, {@code Vulkan})
+   */
+  public static boolean backendMismatch(@Nullable String expected, String actual) {
+    return expected != null && !expected.isBlank() && !"default".equalsIgnoreCase(expected.trim()) && !expected.trim().equalsIgnoreCase(actual);
+  }
+
   /** Translation key of a screen title, or an empty string for a literal title */
   private static String titleKey(Screen screen) {
     return screen.getTitle().getContents() instanceof TranslatableContents translatable ? translatable.getKey() : "";
@@ -669,8 +679,8 @@ public class UiTestSuite {
     }
   }
 
-  /** {@link BackupConfirmScreen#onProceed}, resolved once on first use */
-  private static final Supplier<Field> BACKUP_PROCEED = Suppliers.memoize(() -> {
+  /** {@link BackupConfirmScreen#onProceed}, resolved once on first use (package private: {@code UiTestSuiteTest} checks the lookup) */
+  static final Supplier<Field> BACKUP_PROCEED = Suppliers.memoize(() -> {
     try {
       Field field = BackupConfirmScreen.class.getDeclaredField("onProceed");
       field.setAccessible(true);
@@ -680,8 +690,8 @@ public class UiTestSuite {
     }
   });
 
-  /** {@link ConfirmScreen#callback}, resolved once on first use */
-  private static final Supplier<Field> CONFIRM_CALLBACK = Suppliers.memoize(() -> {
+  /** {@link ConfirmScreen#callback}, resolved once on first use (package private: {@code UiTestSuiteTest} checks the lookup) */
+  static final Supplier<Field> CONFIRM_CALLBACK = Suppliers.memoize(() -> {
     try {
       Field field = ConfirmScreen.class.getDeclaredField("callback");
       field.setAccessible(true);

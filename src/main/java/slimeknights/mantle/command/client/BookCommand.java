@@ -18,7 +18,6 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.renderer.state.gui.GuiRenderState;
 import net.minecraft.client.player.AbstractClientPlayer;
 import net.minecraft.client.renderer.GameRenderer;
-import net.minecraft.client.renderer.fog.FogRenderer;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.commands.arguments.IdentifierArgument;
@@ -28,6 +27,8 @@ import net.minecraft.world.entity.player.Player;
 import net.neoforged.fml.ModContainer;
 import net.neoforged.fml.ModList;
 import org.apache.commons.lang3.text.WordUtils;
+import org.joml.Vector4f;
+import org.joml.Vector4fc;
 import slimeknights.mantle.Mantle;
 import slimeknights.mantle.client.book.BookLoader;
 import slimeknights.mantle.client.book.data.BookData;
@@ -57,6 +58,8 @@ public class BookCommand {
   private static final String DEFAULT_BOOK_VERSION = "20";
   private static final String VERSION_FULL = "1.20";
   private static final int DEFAULT_SCALE = 2;
+  /** Clear color for the export, transparent so the exported image keeps its alpha */
+  private static final Vector4fc TRANSPARENT = new Vector4f(0.0F);
 
   /**
    * Registers this sub command with the root command
@@ -240,11 +243,12 @@ public class BookCommand {
 
         do {
           // clear to transparent so the exported image keeps its alpha
+          // 26.2: depth is reverse-Z (far = 0), so the depth clear uses the game's default clear value instead of 1.0
           GpuTexture depth = target.getDepthTexture();
           if (depth != null) {
-            RenderSystem.getDevice().createCommandEncoder().clearColorAndDepthTextures(Objects.requireNonNull(target.getColorTexture()), 0, depth, 1.0);
+            RenderSystem.getDevice().createCommandEncoder().clearColorAndDepthTextures(Objects.requireNonNull(target.getColorTexture()), TRANSPARENT, depth, RenderSystem.DEFAULT_DEPTH_CLEAR_VALUE);
           } else {
-            RenderSystem.getDevice().createCommandEncoder().clearColorTexture(Objects.requireNonNull(target.getColorTexture()), 0);
+            RenderSystem.getDevice().createCommandEncoder().clearColorTexture(Objects.requireNonNull(target.getColorTexture()), TRANSPARENT);
           }
 
           screen.tick();
@@ -271,7 +275,7 @@ public class BookCommand {
           screen.extractBackground(graphics, 0, 0, 0);
           screen.extractRenderState(graphics, 0, 0, 0);
           // render resets the state once drawn
-          gameRenderer.guiRenderer.render(gameRenderer.fogRenderer.getBuffer(FogRenderer.FogMode.NONE));
+          gameRenderer.guiRenderer.render();
           // each page is a frame for the GUI renderer, so animated items in the item atlas redraw for the next page
           gameRenderer.guiRenderer.endFrame();
 

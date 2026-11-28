@@ -44,6 +44,13 @@ public record UiTestContext(Minecraft mc) {
     mc.gui.setScreen(screen);
   }
 
+  /** Hides or shows the in-game HUD (F1). 26.2: {@code Options#hideGui} became {@code Hud#isHidden()}, which only has a toggle */
+  public void setHudHidden(boolean hidden) {
+    if (mc.gui.hud.isHidden() != hidden) {
+      mc.gui.hud.toggle();
+    }
+  }
+
   /** The render target the game draws its frames into */
   public RenderTarget mainRenderTarget() {
     return mc.gameRenderer.mainRenderTarget();

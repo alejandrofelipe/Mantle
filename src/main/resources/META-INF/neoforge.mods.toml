@@ -8,7 +8,7 @@ license="MIT"
     version="${version}"
     displayName="Mantle"
     authors="Slime Knights"
-    logoFile="Mantle.png"
+    bannerFile="Mantle.png"
     description='''
 Shared code for Slime Knights mods and others.
     '''

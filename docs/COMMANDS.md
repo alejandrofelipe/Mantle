@@ -242,7 +242,9 @@ Set-Location "C:\Users\aleja\DEV\New Tinkers\repo"; $env:JAVA_HOME = "C:\Users\a
   writes to `C:\<kind>\…`.
 - **Client log checks** add, on 26.1.2: 0 `Can't create item stack` (an invalid `ItemStackTemplate` patch), 0 creative tab
   errors ("already been added to the tab"), and only the known `Missing FluidModel for fluid 'tconstruct:potion'`.
-- **uitest startup screens:** the suite proceeds past third-party mod loading warnings and a plain world upgrade (a
+- **uitest startup screens:** the suite proceeds past the first-launch accessibility onboarding screen (a fresh run dir or
+  worktree; Tinkers' `runClientUiTest` re-enables it in `options.txt` before every run so the skip is always exercised),
+  third-party mod loading warnings and a plain world upgrade (a
   `warn:` result under `mantle:world_upgrade`, which the task reports without failing); loading errors, warnings from our
   own mods (`mantle:mod_loading`) and any other world prompt fail — see
   [`runClientUiTest`](#runclientuitest-self-driving-visual-suite).

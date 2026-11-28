@@ -3,7 +3,6 @@ package slimeknights.mantle.client.render;
 import com.mojang.blaze3d.GpuFormat;
 import com.mojang.blaze3d.buffers.GpuBuffer;
 import com.mojang.blaze3d.buffers.GpuBufferSlice;
-import com.mojang.blaze3d.buffers.GpuFence;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.platform.NativeImage;
 import com.mojang.blaze3d.systems.CommandEncoder;
@@ -11,7 +10,7 @@ import com.mojang.blaze3d.systems.GpuDevice;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.textures.GpuTexture;
 import org.lwjgl.opengl.GL;
-import org.lwjgl.opengl.GL11;
+import org.lwjgl.opengl.GL32C;
 import org.lwjgl.opengl.GL44;
 import org.lwjgl.opengl.GLCapabilities;
 
@@ -58,7 +57,7 @@ public class RenderTargetCapture {
       // the copy only queues a read into the buffer, and mapping does not wait for it: with GL_ARB_buffer_storage the buffer is
       // persistently mapped at creation and GpuBuffer#map just slices that pointer. Reading right away returns whatever the driver
       // left in that memory (often the previous capture, or black), so block until the GPU passes a fence placed after the copy
-      awaitGpu(encoder);
+      awaitGpu();
       try (GpuBufferSlice.MappedView view = buffer.map(true, false)) {
         NativeImage image = new NativeImage(width, height, false);
         try {
@@ -80,22 +79,36 @@ public class RenderTargetCapture {
   }
 
   /** Blocks until every GPU command queued so far, including the copy, has finished. */
-  private static void awaitGpu(CommandEncoder encoder) {
+  private static void awaitGpu() {
     // the persistent mapping is not GL_MAP_COHERENT_BIT, so per ARB_buffer_storage the GPU write only becomes visible to the
     // client pointer after this barrier followed by a fence wait (without buffer storage the map call itself synchronizes)
     GLCapabilities caps = GL.getCapabilities();
     if (caps.GL_ARB_buffer_storage && caps.glMemoryBarrier != 0) {
       GL44.glMemoryBarrier(GL44.GL_CLIENT_MAPPED_BUFFER_BARRIER_BIT);
     }
-    try (GpuFence fence = encoder.createFence()) {
-      // the fence wait does not flush, so submit the queued commands or it may never signal
-      GL11.glFlush();
+    // 26.2: GpuFence no longer places a GL sync; it waits for a whole frame submit, and waiting on the current submit throws
+    // ("Cannot wait on a fence for the current submit"). Submitting mid-frame is not an option either, so place our own sync
+    long sync = GL32C.glFenceSync(GL32C.GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+    if (sync == 0) {
+      throw new IllegalStateException("Failed to create a GL fence for the framebuffer capture");
+    }
+    try {
       long deadline = System.nanoTime() + FENCE_TIMEOUT_NANOS;
-      while (!fence.awaitCompletion(FENCE_POLL_NANOS)) {
+      while (true) {
+        // the flush bit submits the queued commands, else the sync may never signal
+        int result = GL32C.glClientWaitSync(sync, GL32C.GL_SYNC_FLUSH_COMMANDS_BIT, FENCE_POLL_NANOS);
+        if (result == GL32C.GL_ALREADY_SIGNALED || result == GL32C.GL_CONDITION_SATISFIED) {
+          return;
+        }
+        if (result == GL32C.GL_WAIT_FAILED) {
+          throw new IllegalStateException("Failed waiting for the GPU to finish copying the framebuffer");
+        }
         if (System.nanoTime() - deadline > 0) {
           throw new IllegalStateException("Timed out waiting for the GPU to finish copying the framebuffer");
         }
       }
+    } finally {
+      GL32C.glDeleteSync(sync);
     }
   }
 }

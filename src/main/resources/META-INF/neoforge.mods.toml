@@ -9,6 +9,8 @@ license="MIT"
     displayName="Mantle"
     authors="Slime Knights"
     bannerFile="Mantle.png"
+    # kept next to bannerFile for launchers and mod lists that still read logoFile (NeoForge only warns when logoFile stands alone)
+    logoFile="Mantle.png"
     description='''
 Shared code for Slime Knights mods and others.
     '''

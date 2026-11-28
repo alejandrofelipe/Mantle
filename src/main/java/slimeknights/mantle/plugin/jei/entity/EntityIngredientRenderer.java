@@ -27,6 +27,7 @@ import slimeknights.mantle.recipe.ingredient.EntityIngredient;
 
 import org.jspecify.annotations.Nullable;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -42,12 +43,19 @@ public class EntityIngredientRenderer implements IIngredientRenderer<EntityIngre
   private static final Identifier MISSING = Mantle.getResource("textures/item/missingno.png");
   /** Entity types that will not render, as they either errored or are the wrong type */
   private static final Set<EntityType<?>> IGNORED_ENTITIES = new HashSet<>();
+  /** Living entity types whose drawing threw, a subset of {@link #IGNORED_ENTITIES}; they show the fallback egg instead */
+  private static final Set<EntityType<?>> FAILED_ENTITIES = new HashSet<>();
 
   /** Square size of the renderer in pixels */
   private final int size;
 
   /** Cache of entities for each entity type */
   private final Map<EntityType<?>,Entity> ENTITY_MAP = new HashMap<>();
+
+  /** Living entity types that failed to draw (drawn as the fallback egg from then on); for tests, as the failure only shows in the log */
+  public static Set<EntityType<?>> failedEntities() {
+    return Collections.unmodifiableSet(FAILED_ENTITIES);
+  }
 
   @Override
   public int getWidth() {
@@ -80,7 +88,15 @@ public class EntityIngredientRenderer implements IIngredientRenderer<EntityIngre
           entity = Minecraft.getInstance().player;
         } else {
           // entity is created with the client world, but the entity map is thrown away when JEI restarts so they should be okay I think
-          entity = ENTITY_MAP.computeIfAbsent(type, t -> t.create(world, EntitySpawnReason.SPAWN_ITEM_USE));
+          entity = ENTITY_MAP.computeIfAbsent(type, t -> {
+            Entity created = t.create(world, EntitySpawnReason.SPAWN_ITEM_USE);
+            // 26.2: an entity only gets its id when added to a level and getId() throws before, which living entity rendering calls
+            // (held item seed); same placeholder as vanilla's spawner display entity (BaseSpawner)
+            if (created != null) {
+              created.setId(-1);
+            }
+            return created;
+          });
         }
         // only can draw living entities, plus non-living ones don't get recipes anyways
         if (entity instanceof LivingEntity livingEntity) {
@@ -116,6 +132,7 @@ public class EntityIngredientRenderer implements IIngredientRenderer<EntityIngre
           } catch (Exception e) {
             Mantle.logger.error("Error drawing entity " + BuiltInRegistries.ENTITY_TYPE.getKey(type), e);
             IGNORED_ENTITIES.add(type);
+            FAILED_ENTITIES.add(type);
             ENTITY_MAP.remove(type);
           }
         } else {

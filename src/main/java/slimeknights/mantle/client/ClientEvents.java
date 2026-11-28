@@ -10,7 +10,6 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.ChatScreen;
 import net.minecraft.client.gui.screens.inventory.tooltip.DefaultTooltipPositioner;
 import net.minecraft.client.renderer.RenderPipelines;
-import net.minecraft.client.renderer.Sheets;
 import net.minecraft.client.renderer.blockentity.HangingSignRenderer;
 import net.minecraft.client.renderer.blockentity.StandingSignRenderer;
 import net.minecraft.core.BlockPos;
@@ -70,7 +69,6 @@ import slimeknights.mantle.datagen.MantleTags;
 import slimeknights.mantle.fluid.texture.FluidTextureManager;
 import slimeknights.mantle.fluid.tooltip.FluidTooltipHandler;
 import slimeknights.mantle.registration.MantleRegistrations;
-import slimeknights.mantle.registration.RegistrationHelper;
 import slimeknights.mantle.transfer.TransferHelper;
 import slimeknights.mantle.util.OffhandCooldownTracker;
 import slimeknights.mantle.util.RegistryHelper;
@@ -125,7 +123,7 @@ public class ClientEvents {
 
   @SubscribeEvent
   static void clientSetup(FMLClientSetupEvent event) {
-    event.enqueueWork(() -> RegistrationHelper.forEachWoodType(Sheets::addWoodType));
+    // 26.2: Sheets#addWoodType is gone, signs are block models (assets supplied by the mod owning the wood type)
 
     BookLoader.registerBook(Mantle.getResource("test"), new FileRepository(Mantle.getResource("books/test")));
     MantleClientCommand.init();

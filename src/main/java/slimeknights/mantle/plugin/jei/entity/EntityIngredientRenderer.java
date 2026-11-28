@@ -2,7 +2,6 @@ package slimeknights.mantle.plugin.jei.entity;
 
 import lombok.RequiredArgsConstructor;
 import mezz.jei.api.ingredients.IIngredientRenderer;
-import mezz.jei.api.ingredients.rendering.IIngredientRenderContext;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -60,23 +59,12 @@ public class EntityIngredientRenderer implements IIngredientRenderer<EntityIngre
     return size;
   }
 
-  @Override
-  public void render(GuiGraphicsExtractor graphics, EntityIngredient.@Nullable EntityInput input, int x, int y, IIngredientRenderContext context) {
-    Matrix3x2fStack pose = graphics.pose();
-    pose.pushMatrix();
-    try {
-      pose.translate(x, y);
-      renderAtOrigin(graphics, input);
-    } finally {
-      pose.popMatrix();
-    }
-  }
-
-  /** JEI 27 still declares this overload abstract, but only calls the positioned one above */
-  @SuppressWarnings("removal")
+  /**
+   * 26.2 (JEI 30): the render context overloads are gone; JEI's default {@code render(graphics, input, x, y)} translates the pose and calls this one.
+   */
   @Override
   public void render(GuiGraphicsExtractor graphics, EntityIngredient.@Nullable EntityInput input) {
-    render(graphics, input, 0, 0, IIngredientRenderContext.INGREDIENT);
+    renderAtOrigin(graphics, input);
   }
 
   /** Draws the entity in the {@code size} square at the pose origin */

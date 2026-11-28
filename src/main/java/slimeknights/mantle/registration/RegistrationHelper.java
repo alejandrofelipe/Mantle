@@ -16,7 +16,7 @@ import java.util.function.Supplier;
 
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
 public class RegistrationHelper {
-  /** Wood types to register with the texture atlas */
+  /** Wood types registered through Mantle. 26.2: signs are block models, so these are no longer injected into a sign atlas */
   private static final List<WoodType> WOOD_TYPES = new ArrayList<>();
 
   /** Properties for a standard bucket item */
@@ -52,7 +52,11 @@ public class RegistrationHelper {
   // helper that previously lived here has been removed. Any caller that relied on it must be updated
   // (or the remapping feature dropped) once a NeoForge replacement is chosen.
 
-  /** Registers a wood type to be injected into the atlas, should be called before client setup */
+  /**
+   * Registers a wood type with {@link WoodType#register(WoodType)}.
+   * 26.2: signs are block models (blockstate + {@code block/<wood>_sign_rot_*} models + {@code textures/block/<wood>_sign.png}), the mod supplies
+   * those assets; there is no sign atlas to inject the wood type into anymore.
+   */
   public static void registerWoodType(WoodType type) {
     synchronized (WOOD_TYPES) {
       WOOD_TYPES.add(type);

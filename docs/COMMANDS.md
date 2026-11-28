@@ -669,6 +669,11 @@ Empty the inventory with `UiTestContext#clearInventory()` (same as `/clear @s`, 
 `runOnServer` work depend on a command sent before it; work scheduled with `runOnServer` before a command always runs first.
 Guarded by `mantle:clear_inventory` (tags `suite`, `smoke`), which holds the server thread while the clear and a following give
 are scheduled, so a clear going through a command would land after the give and fail it.
+**Closing a container screen:** `UiTestContext#setScreen(null)` closes an open container menu on the server too (like Escape,
+`LocalPlayer#closeContainer`). Closing only the client screen left a block menu open on the server, which syncs only the player's open
+menu each tick: armor set later (only the inventory menu has those slots) never reached the client while the player stayed in range of
+the block (`trimmed_armor` failed after the station scenarios in tag subsets, M8 Phase 5). Guarded by `mantle:menu_close` (tags `suite`,
+`smoke`, `gui`): the server opens a chest menu, the scenario closes it through the context, a helmet set afterwards must reach the client.
 
 ### Focused testing — run only the changed domain
 
@@ -711,7 +716,7 @@ Tags are defined once: the shared ones as constants in Mantle's `UiTestTags`, a 
 | Tag | Defined by | Meaning |
 |-----|------------|---------|
 | `smoke` | Mantle | quick cross-section: `tinker_station` (station GUI), `casting_pour` (in-world render), `book_materials_and_you`, `jei_melting_category`, plus the suite self-checks — boot is covered by `mantle:suite_setup` (≈15 s in-world, ≈1 min 15 s with Gradle) |
-| `suite` | Mantle | checks of the suite itself: `mantle:input_isolation`, `mantle:progress_hidden`, `mantle:clear_inventory` |
+| `suite` | Mantle | checks of the suite itself: `mantle:input_isolation`, `mantle:progress_hidden`, `mantle:clear_inventory`, `mantle:menu_close` |
 | `gui` | Mantle | captures or checks a screen |
 | `world` | Mantle | captures the world with no screen open (rigs, HUD) |
 | `render` | Mantle | model, texture, atlas or render type checks |

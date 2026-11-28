@@ -2,6 +2,7 @@ package slimeknights.mantle.client.render;
 
 import com.mojang.blaze3d.GpuFormat;
 import com.mojang.blaze3d.buffers.GpuBuffer;
+import com.mojang.blaze3d.buffers.GpuFence;
 import com.mojang.blaze3d.buffers.GpuBufferSlice;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.platform.NativeImage;
@@ -25,6 +26,8 @@ public class RenderTargetCapture {
   /** Upper bound on waiting for the GPU copy, so a lost fence fails the capture instead of hanging the client. */
   private static final long FENCE_TIMEOUT_NANOS = TimeUnit.SECONDS.toNanos(10);
   private static final long FENCE_POLL_NANOS = TimeUnit.MILLISECONDS.toNanos(100);
+  /** {@link com.mojang.blaze3d.systems.DeviceInfo#backendName()} of the OpenGL backend */
+  private static final String OPENGL = "OpenGL";
 
   private RenderTargetCapture() {}
 
@@ -54,10 +57,16 @@ public class RenderTargetCapture {
     CommandEncoder encoder = device.createCommandEncoder();
     try (GpuBuffer buffer = device.createBuffer(() -> "Mantle capture buffer", GpuBuffer.USAGE_COPY_DST | GpuBuffer.USAGE_MAP_READ, width * height * pixelSize)) {
       encoder.copyTextureToBuffer(texture, buffer, 0, () -> {}, 0);
-      // the copy only queues a read into the buffer, and mapping does not wait for it: with GL_ARB_buffer_storage the buffer is
-      // persistently mapped at creation and GpuBuffer#map just slices that pointer. Reading right away returns whatever the driver
-      // left in that memory (often the previous capture, or black), so block until the GPU passes a fence placed after the copy
-      awaitGpu();
+      if (OPENGL.equals(device.getDeviceInfo().backendName())) {
+        // the copy only queues a read into the buffer, and mapping does not wait for it: with GL_ARB_buffer_storage the buffer is
+        // persistently mapped at creation and GpuBuffer#map just slices that pointer. Reading right away returns whatever the driver
+        // left in that memory (often the previous capture, or black), so block until the GPU passes a fence placed after the copy
+        awaitGpu();
+      } else {
+        // 26.2 Vulkan: commands are recorded into the current submit and its fence can only be waited on once submitted. Captures run
+        // between frames (client tick, commands), where the previous frame is already submitted, so submit the copy on its own
+        awaitSubmit(encoder);
+      }
       try (GpuBufferSlice.MappedView view = buffer.map(true, false)) {
         NativeImage image = new NativeImage(width, height, false);
         try {
@@ -78,7 +87,17 @@ public class RenderTargetCapture {
     }
   }
 
-  /** Blocks until every GPU command queued so far, including the copy, has finished. */
+  /** Submits the commands recorded so far, including the copy, and blocks until the GPU finished them (any backend but OpenGL) */
+  private static void awaitSubmit(CommandEncoder encoder) {
+    try (GpuFence fence = encoder.createFence()) {
+      encoder.submit();
+      if (!fence.awaitCompletion(FENCE_TIMEOUT_NANOS)) {
+        throw new IllegalStateException("Timed out waiting for the GPU to finish copying the framebuffer");
+      }
+    }
+  }
+
+  /** Blocks until every GPU command queued so far, including the copy, has finished (OpenGL). */
   private static void awaitGpu() {
     // the persistent mapping is not GL_MAP_COHERENT_BIT, so per ARB_buffer_storage the GPU write only becomes visible to the
     // client pointer after this barrier followed by a fence wait (without buffer storage the map call itself synchronizes)

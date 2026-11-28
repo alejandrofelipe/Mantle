@@ -2,6 +2,7 @@ package slimeknights.mantle.client.uitest;
 
 import com.google.gson.GsonBuilder;
 import com.mojang.blaze3d.platform.NativeImage;
+import com.mojang.blaze3d.systems.RenderSystem;
 import com.google.common.base.Suppliers;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.AccessibilityOnboardingScreen;
@@ -73,6 +74,8 @@ public class UiTestSuite {
   public static final String FILTER_RESULT = "mantle:filter";
   /** Backup prompt titles of a plain world upgrade, the only prompts the suite confirms ({@code LevelSummary.BackupStatus}) */
   private static final Set<String> PLAIN_UPGRADE_PROMPTS = Set.of("selectWorld.backupQuestion.file_fixing_required", "selectWorld.backupQuestion.snapshot");
+  /** System property naming the graphics backend the run was forced to ({@code opengl}, {@code vulkan}); the setup check fails on a fallback */
+  public static final String BACKEND_PROPERTY = "mantle.uitest.backend";
   /** Title of the confirm screen 26.2 shows after a file fixing upgrade ({@code WorldOpenFlows#upgradeAndOpenWorld}), answered with "join now" */
   private static final String UPGRADE_DONE_PROMPT = "upgradeWorld.done";
   /**
@@ -206,6 +209,13 @@ public class UiTestSuite {
         problems.add(visible.size() + " mob(s) visible near the player: " + visible);
       }
     }
+    // a forced graphics backend that fails to start makes vanilla fall back to the other one, which would pass for a run on the forced backend
+    String backend = RenderSystem.getDevice().getDeviceInfo().backendName();
+    String expectedBackend = System.getProperty(BACKEND_PROPERTY);
+    if (expectedBackend != null && !expectedBackend.isBlank() && !"default".equalsIgnoreCase(expectedBackend) && !expectedBackend.equalsIgnoreCase(backend)) {
+      problems.add("graphics backend is " + backend + ", expected " + expectedBackend);
+    }
+    Mantle.logger.info("uitest: graphics backend {}", backend);
     if (problems.isEmpty()) {
       results.put(SETUP_RESULT, "ok");
     } else {

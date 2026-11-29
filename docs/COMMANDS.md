@@ -248,8 +248,9 @@ Set-Location "C:\Users\aleja\DEV\New Tinkers\repo"; $env:JAVA_HOME = "C:\Users\a
   `warn:` result under `mantle:world_upgrade`, which the task reports without failing); loading errors, warnings from our
   own mods (`mantle:mod_loading`) and any other world prompt fail — see
   [`runClientUiTest`](#runclientuitest-self-driving-visual-suite).
-- **Compat runtime:** JEI 29 needs the separate `mezz_config` mod (dev gets it transitively); `kuma_version` pins
-  kuma-api to `26.1.2.4` at runtime (Balm's `26.1.2.2` crashes the client).
+- **Compat runtime:** JEI 29+ needs the separate `mezz_config` mod (26.2: JEI `30.48.0.244` → `mezz_config` `0.6.6`; dev gets
+  it transitively, a player installs it next to JEI). On 26.1.2 `kuma_version` pinned kuma-api to `26.1.2.4` at runtime (Balm's
+  `26.1.2.2` crashes the client); 26.2 needs no pin (Balm `26.2.0.9` → kuma-api `26.2.0.1` boots fine).
 - Gotchas of the port: [`migration/1.21.11-to-26.1.2.md`](migration/1.21.11-to-26.1.2.md).
 
 ## Task reference

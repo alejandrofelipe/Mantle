@@ -19,6 +19,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.regex.Pattern;
 
 public class TextDataRenderer {
 
@@ -31,6 +32,9 @@ public class TextDataRenderer {
     return name == null ? null : FORMATTING_BY_CLEAN_NAME.get(cleanFormattingName(name));
   }
 
+  /** Everything but lowercase letters, compiled once ({@code String#replaceAll} compiles its pattern on every call); declared before the map built with it */
+  private static final Pattern NON_LETTERS = Pattern.compile("[^a-z]");
+
   /** Formatting by cleaned name, built once: {@link #formattingByName} runs for every colored text item on every frame */
   private static final Map<String, ChatFormatting> FORMATTING_BY_CLEAN_NAME = new HashMap<>();
   static {
@@ -41,7 +45,7 @@ public class TextDataRenderer {
   }
 
   static String cleanFormattingName(String name) {
-    return name.toLowerCase(Locale.ROOT).replaceAll("[^a-z]", "");
+    return NON_LETTERS.matcher(name.toLowerCase(Locale.ROOT)).replaceAll("");
   }
 
   /**

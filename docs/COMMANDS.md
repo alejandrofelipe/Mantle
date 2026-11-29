@@ -1,9 +1,9 @@
 # Build & Run Commands — Mantle / TinkersConstruct (MC 26.2 / NeoForge 26.2.0.95)
 
-> **Current target: MC 26.2 / NeoForge 26.2.0.95** (branch `26.2` in both repos, **M8 in progress, not released yet**;
-> **every Gradle command there needs Java 25** — see the [26.2 notes](#262-notes-m8)). **Latest release: MC 26.1.2 / NeoForge
-> 26.1.2.130** (branch `26.1.2`, the M7 release: Mantle `1.18` / Tinkers `3.17.0`; [26.1.2 notes](#2612-notes-m7)).
-> Released lines: `1.21.11` = the 1.21.11 release, `1.21.10` = the 1.21.10 release, `1.21.8` = the 1.21.8 release,
+> **Current target: MC 26.2 / NeoForge 26.2.0.95** (branch `26.2` in both repos, the M8 release: Mantle `1.19` / Tinkers `3.18.0`;
+> **every Gradle command there needs Java 25** — see the [26.2 notes](#262-notes-m8)). The previous release is MC 26.1.2 / NeoForge
+> 26.1.2.130 (branch `26.1.2`, the M7 release: Mantle `1.18` / Tinkers `3.17.0`; [26.1.2 notes](#2612-notes-m7)).
+> Released lines: `26.1.2` = the 26.1.2 release, `1.21.11` = the 1.21.11 release, `1.21.10` = the 1.21.10 release, `1.21.8` = the 1.21.8 release,
 > `1.21.5` = the 1.21.5 release, `1.21.3` = the 1.21.4 release, `1.21.1` = the 1.21.1 release (all Java 21).
 > The 1.21.1 notes below still apply except where the [1.21.4 notes](#1214-notes-m1), [1.21.8 notes](#1218-notes-m4),
 > [1.21.10 notes](#12110-notes-m5), [1.21.11 notes](#12111-notes-m6), [26.1.2 notes](#2612-notes-m7) or
@@ -36,7 +36,7 @@ sections **before** running any Gradle task — skipping them is the #1 cause of
 | OS / shell | Windows 10, PowerShell 7 (`pwsh`) | **Use PowerShell for build commands.** Bash PATH is unreliable here (see `running-windows-scripts` skill). |
 | Default Java | Temurin **17** (`JAVA_HOME` → `C:\Users\aleja\scoop\apps\temurin17-jdk\current`) | MC 1.21.1 through 1.21.11 / NeoForge need **Java 21** — must override `JAVA_HOME` per command. From roadmap M7 (MC 26.1.2+) the game needs **Java 25** (installed at `C:\Users\aleja\scoop\apps\temurin25-jdk\current`). |
 | Repo root | `C:\Users\aleja\DEV\New Tinkers\repo` | The working dir of the shell tools is the **parent** (`New Tinkers`). Always target the repo explicitly. |
-| Branch | `26.2` | Active port (M8, Java 25), not released yet. Latest release: `26.1.2` (M7, Java 25). Released lines live on `1.21.11`, `1.21.10`, `1.21.8`, `1.21.5`, `1.21.3` (1.21.4) and `1.21.1` (Java 21). |
+| Branch | `26.2` | Current release (M8, Java 25). Released lines live on `26.1.2` (M7, Java 25), `1.21.11`, `1.21.10`, `1.21.8`, `1.21.5`, `1.21.3` (1.21.4) and `1.21.1` (Java 21). |
 | Gradle wrapper | **9.2.1** (`gradle/wrapper/gradle-wrapper.properties`) | Paired with NeoGradle **7.1.39** (used from 1.21.4 through 1.21.11; 1.21.1 used 7.1.38). Already set; don't downgrade. |
 | System Gradle | 9.5.1 (Scoop) | **Do not use** for build tasks — always use the wrapper (9.2.1), which pins the exact Gradle that NeoGradle 7.1.39 requires. |
 | Scoop CLI tools | `git` 2.54, `grep`, `fd`, `jq`, `python`, `dotnet-sdk` | Available; `git`/`grep` work in both Bash and PowerShell. |
@@ -261,7 +261,7 @@ Set-Location "C:\Users\aleja\DEV\New Tinkers\repo"; $env:JAVA_HOME = "C:\Users\a
 - **Pins:** MC `26.2` (`[26.2,26.3)`), NeoForge `26.2.0.95`, **Java 25**, Gradle `9.2.1` + NeoGradle `7.1.39` + foojay `1.0.0`
   unchanged (official `MDK-26.2-NeoGradle`), Lombok `1.18.42`, JEI `30.48.0.244` (needs `mezz_config` `0.6.6`; the 26.2 line is
   frozen), Crafting Tweaks `26.2.0.4`, Balm `26.2.0.9` (→ kuma-api `26.2.0.1`, **no `kuma_version` pin any more**), JSON Things
-  `0.19.0`. `mod_version` / `mantle_version` stay `3.17.0` / `1.18` until the release (Mantle `1.19` / Tinkers `3.18.0`, Phase 7).
+  `0.19.0`. Released as Mantle `1.19` / Tinkers `3.18.0` (`mod_version` / `mantle_version` / `mantle_range` bumped in the Phase 7 release commits).
 - **NeoForm `26.2-2`** (cold setup + `compileJava` ≈ 8 min). The tree for reading and for the rename tools:
   `repo\build\neoForm\neoFormJoined26.2-2\raw.jar` (classes) and
   `repo\build\neoForm\neoFormJoined26.2-2\steps\transformSource\transformed\` (decompiled sources with NeoForge's patches); the

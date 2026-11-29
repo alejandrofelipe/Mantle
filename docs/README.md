@@ -1,6 +1,6 @@
 # Mantle Documentation
 
-Documentation for **Mantle** on **Minecraft 26.2 / NeoForge 26.2.0.95** (the `alejandrofelipe` fork, branch `26.2`, port in progress and not released yet; the latest release is 26.1.2 on branch `26.1.2`; the API guides were written for 1.21.1 — see the version-to-version gotchas below for what changed since). Mantle is the shared library that SlimeKnights-style mods (e.g. Tinkers' Construct) build on.
+Documentation for **Mantle** on **Minecraft 26.2 / NeoForge 26.2.0.95** (the `alejandrofelipe` fork, branch `26.2`; the API guides were written for 1.21.1 — see the version-to-version gotchas below for what changed since). Mantle is the shared library that SlimeKnights-style mods (e.g. Tinkers' Construct) build on.
 
 ## API guides
 

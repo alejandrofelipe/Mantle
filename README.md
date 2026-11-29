@@ -1,6 +1,6 @@
 ![Mantle logo](https://raw.github.com/SlimeKnights/Mantle/master/src/main/resources/Mantle.png)
 # Mantle
-**Shared library for NeoForge mods — Minecraft 26.2 / NeoForge 26.2.0.95** (branch `26.2`, port in progress, not released yet; the latest release is Minecraft 26.1.2 / NeoForge 26.1.2.130 on the `26.1.2` branch; earlier versions live on the `1.21.1`, `1.21.3` (MC 1.21.4), `1.21.5`, `1.21.8`, `1.21.10` and `1.21.11` branches)
+**Shared library for NeoForge mods — Minecraft 26.2 / NeoForge 26.2.0.95** (branch `26.2`; earlier versions live on the `1.21.1`, `1.21.3` (MC 1.21.4), `1.21.5`, `1.21.8`, `1.21.10`, `1.21.11` and `26.1.2` branches)
 
 > This is the [`alejandrofelipe`](https://github.com/alejandrofelipe/Mantle) fork, ported to **MC 1.21.x / NeoForge** from the [SlimeKnights](https://github.com/SlimeKnights/Mantle) 1.20.1/Forge original. It provides the shared code (registration helpers, a JSON/network serialization framework, fluids, recipes, a book system, and more) that mods like Tinkers' Construct build on.
 

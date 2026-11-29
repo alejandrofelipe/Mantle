@@ -87,6 +87,11 @@ public class ExtraHeartRenderHandler {
     if (mc.gui.hud.isHidden()) {
       return;
     }
+    // no health row in creative or spectator: NeoForge posts the layer event before the vanilla layer checks its own condition
+    // (canHurtPlayer() && !hidden), so check it here like upstream checked shouldDrawSurvivalElements
+    if (mc.gameMode == null || !mc.gameMode.canHurtPlayer()) {
+      return;
+    }
     Entity renderViewEnity = this.mc.getCameraEntity();
     if (!(renderViewEnity instanceof Player player)) {
       return;

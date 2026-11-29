@@ -90,8 +90,9 @@ public class EntityIngredientRenderer implements IIngredientRenderer<EntityIngre
           // entity is created with the client world, but the entity map is thrown away when JEI restarts so they should be okay I think
           entity = ENTITY_MAP.computeIfAbsent(type, t -> {
             Entity created = t.create(world, EntitySpawnReason.SPAWN_ITEM_USE);
-            // 26.2: an entity only gets its id when added to a level and getId() throws before, which living entity rendering calls
-            // (held item seed); same placeholder as vanilla's spawner display entity (BaseSpawner)
+            // 26.2: the constructor takes its id from Level#getNextEntityId, which is 0 on a client level (only ServerLevel hands out ids),
+            // and getId() throws on 0, which living entity rendering calls (held item seed); same placeholder as vanilla's spawner display
+            // entity (BaseSpawner)
             if (created != null) {
               created.setId(-1);
             }

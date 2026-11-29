@@ -290,7 +290,7 @@ Set-Location "C:\Users\aleja\DEV\New Tinkers\repo"; $env:JAVA_HOME = "C:\Users\a
   `resourcepacks/high_contrast.zip`, `programmer_art.zip`): `Failed to open pack …\assets\objects\<hash>` lines and missing
   translations in dev runs only. `neoFormJoined26.2-2DownloadAssets --rerun` should refill it (re-downloads from Mojang; not done).
 - **Client log checks** add, on 26.2: 0 shader compile errors and 0 validation messages on **both** backends, 0 `Error drawing
-  entity` (a `getId()` before the level: entities made for rendering need `setId(-1)`), and still 0 `Duplicate sprite`, missing
+  entity` (a `getId()` on an entity built on a client level, whose id is 0: entities made for rendering need `setId(-1)`), and still 0 `Duplicate sprite`, missing
   textures, `Can't create item stack`, creative tab errors, JEI errors; only the known `Missing FluidModel for fluid
   'tconstruct:potion'`.
 - **After the first `runData`/`runServerData` on 26.2:** the golden diff needs `-Allow` for the vanilla-defaults omission

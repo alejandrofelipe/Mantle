@@ -12,6 +12,7 @@ import net.minecraft.client.gui.screens.ConfirmScreen;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.tutorial.TutorialSteps;
 import net.minecraft.network.chat.contents.TranslatableContents;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.sounds.SoundSource;
@@ -50,7 +51,7 @@ import java.util.function.Supplier;
  * Client-tick state machine driving registered {@link UiTestScenario}s:
  * waits for the quick-play world, applies and verifies the world setup (music muted, mob spawning off, mobs discarded
  * and blocked from joining; recorded as {@link #SETUP_RESULT}), then per scenario prepare -> open -> capture -> close,
- * finally writes uitest-results.json and stops the client. Active only with -Dmantle.uitest=true.
+ * finally runs the final checks ({@link UiTestScenarios#registerFinalCheck}), writes uitest-results.json and stops the client. Active only with -Dmantle.uitest=true.
  * <p>
  * Scenarios are selected by {@code mantle.uitest.only} / {@code mantle.uitest.tags} ({@link #select}); while the suite runs, OS mouse
  * and keyboard input is kept away from the game ({@link UiTestInput}) and the progress shows on the window ({@link UiTestProgress}),
@@ -739,7 +740,30 @@ public class UiTestSuite {
     phaseTicks = 0;
   }
 
+  /**
+   * Runs the final checks ({@link UiTestScenarios#registerFinalCheck}) into the results: a check returning a problem or throwing records
+   * {@code fail:} under its id, a passing check records nothing.
+   */
+  static void runFinalChecks(Map<String, String> results, Map<Identifier, Supplier<@Nullable String>> checks) {
+    checks.forEach((id, check) -> {
+      String problem;
+      try {
+        problem = check.get();
+      } catch (Throwable t) {
+        Mantle.logger.error("uitest: final check {} threw", id, t);
+        problem = "check threw " + t;
+      }
+      if (problem == null) {
+        Mantle.logger.info("uitest: final check {} ok", id);
+      } else {
+        Mantle.logger.error("uitest: final check {} failed: {}", id, problem);
+        results.put(id.toString(), "fail: " + problem);
+      }
+    });
+  }
+
   private void finish(Minecraft mc) {
+    runFinalChecks(results, UiTestScenarios.finalChecks());
     try {
       File resultFile = new File(mc.gameDirectory, "uitest-results.json");
       Files.writeString(resultFile.toPath(),

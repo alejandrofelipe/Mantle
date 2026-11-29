@@ -42,10 +42,17 @@ public class RenderTargetCapture {
    */
   public static NativeImage capture(RenderTarget target, boolean keepAlpha) {
     RenderSystem.assertOnRenderThread();
-    GpuDevice device = RenderSystem.getDevice();
+    return capture(target, keepAlpha, RenderSystem.getDevice(), () -> Minecraft.getInstance().windowSurface().isAcquired());
+  }
+
+  /**
+   * {@link #capture(RenderTarget, boolean)} with the device and the window surface state passed in, so a unit test can check that the
+   * between-frames precondition runs before anything touches the target or the device.
+   */
+  static NativeImage capture(RenderTarget target, boolean keepAlpha, GpuDevice device, BooleanSupplier surfaceAcquired) {
     String backend = device.getDeviceInfo().backendName();
     // before anything is recorded: failing later would leave the copy recorded into the frame and close its buffer with the copy pending
-    requireBetweenFrames(backend, () -> Minecraft.getInstance().windowSurface().isAcquired());
+    requireBetweenFrames(backend, surfaceAcquired);
     GpuTexture texture = target.getColorTexture();
     if (texture == null) {
       throw new IllegalStateException("Tried to capture an incomplete framebuffer");

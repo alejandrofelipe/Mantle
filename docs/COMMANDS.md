@@ -621,9 +621,11 @@ copy; a filtered run's folder holds only the scenarios it ran)
 (verified full run ≈ 6-7 min cold including the build, ~3 min in-world, zero leftover
 processes). The suite ignores your mouse and keyboard, so you can keep working while it runs (see **Input isolation**
 below). A green 26.1.2 run records 60 results: the 56 Tinkers scenarios, the Mantle self-checks `mantle:input_isolation`,
-`mantle:progress_hidden` and `mantle:clear_inventory`, plus `mantle:suite_setup` (below). A green **26.2** run records **69**
-(68 scenarios + `mantle:suite_setup`; the new self-checks are `mantle:capture_orientation`, `mantle:menu_close` and
-`mantle:focus_loss`) and the expected `warn: mantle:world_upgrade`.
+`mantle:progress_hidden` and `mantle:clear_inventory`, plus `mantle:suite_setup` (below). A green **26.2** run records **70**
+(69 scenarios + `mantle:suite_setup`; the new self-checks are `mantle:capture_orientation`, `mantle:menu_close` and
+`mantle:focus_loss`, the Phase 5 review added `book_font_options`) and the expected `warn: mantle:world_upgrade`. Final checks
+(`UiTestScenarios#registerFinalCheck`, e.g. `tconstruct:jei_entity_ingredients`) run after the last scenario and add a result only
+when they fail.
 
 > **The task fails on any failing result (since M5).** The client always exits 0, so `runClientUiTest` deletes
 > `uitest-results.json` before launching and reads it after the client exits: it fails (`BUILD FAILED`, listing each

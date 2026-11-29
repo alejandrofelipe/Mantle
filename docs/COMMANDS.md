@@ -286,9 +286,6 @@ Set-Location "C:\Users\aleja\DEV\New Tinkers\repo"; $env:JAVA_HOME = "C:\Users\a
 - **NeoForge 26.2.0.95 early window:** the game takes over FML's early loading window (an OpenGL context) whatever the backend;
   on Vulkan `glfwCreateWindowSurface` fails and a blocking error dialog appears. Every uitest run therefore runs with
   `earlyWindowControl = false` (below); for a manual `runClient` on Vulkan, set it in `run/config/fml.toml` yourself.
-- **Dev asset cache:** the shared NeoGradle asset index (`32`) misses 37 objects (34 `lang/*.json`, `sounds.json`,
-  `resourcepacks/high_contrast.zip`, `programmer_art.zip`): `Failed to open pack …\assets\objects\<hash>` lines and missing
-  translations in dev runs only. `neoFormJoined26.2-2DownloadAssets --rerun` should refill it (re-downloads from Mojang; not done).
 - **Client log checks** add, on 26.2: 0 shader compile errors and 0 validation messages on **both** backends, 0 `Error drawing
   entity` (a `getId()` on an entity built on a client level, whose id is 0: entities made for rendering need `setId(-1)`), and still 0 `Duplicate sprite`, missing
   textures, `Can't create item stack`, creative tab errors, JEI errors; only the known `Missing FluidModel for fluid
@@ -621,9 +618,11 @@ copy; a filtered run's folder holds only the scenarios it ran)
 (verified full run ≈ 6-7 min cold including the build, ~3 min in-world, zero leftover
 processes). The suite ignores your mouse and keyboard, so you can keep working while it runs (see **Input isolation**
 below). A green 26.1.2 run records 60 results: the 56 Tinkers scenarios, the Mantle self-checks `mantle:input_isolation`,
-`mantle:progress_hidden` and `mantle:clear_inventory`, plus `mantle:suite_setup` (below). A green **26.2** run records **70**
-(69 scenarios + `mantle:suite_setup`; the new self-checks are `mantle:capture_orientation`, `mantle:menu_close` and
-`mantle:focus_loss`, the Phase 5 review added `book_font_options`) and the expected `warn: mantle:world_upgrade`. Final checks
+`mantle:progress_hidden` and `mantle:clear_inventory`, plus `mantle:suite_setup` (below). A green **26.2** run records **75**
+(74 scenarios + `mantle:suite_setup`; the new self-checks are `mantle:capture_orientation`, `mantle:menu_close` and
+`mantle:focus_loss`, the Phase 5 review added `book_font_options`, the end-of-milestone review the render-path pixel asserts
+`smeltery_error_outline`, `transparent_overlay`, `fluid_camera_overlay`, `effect_icons_hud` and `effect_icons_inventory`) and the
+expected `warn: mantle:world_upgrade`. Final checks
 (`UiTestScenarios#registerFinalCheck`, e.g. `tconstruct:jei_entity_ingredients`) run after the last scenario and add a result only
 when they fail.
 
@@ -852,7 +851,7 @@ allowed), e.g. `runGameTestServer -PgametestOnly=tconstruct:smeltery_*`; unset =
 | `cd: permission denied` prompt | `cd` in a compound Bash command | Use the absolute `GW` form with `-p`, or `Set-Location` in PowerShell |
 | uitest client dies in `glfwCreateWindow` / `atio6axx.dll` before the menu | Windows session locked (no usable display for GL) | Unlock the screen and rerun once — not a flake to retry in a loop |
 | A blocking error dialog at start on Vulkan (`glfwCreateWindowSurface` failed) | NeoForge 26.2.0.95 takes over FML's early loading window (an OpenGL context) whatever the backend | `earlyWindowControl = false` in the run dir's `config/fml.toml` (every `runClientUiTest` run sets it) |
-| `Failed to open pack …\assets\objects\<hash>` ×36 and untranslated keys in a dev run | The shared NeoGradle asset cache misses 37 objects of index 32 | Dev-only; `neoFormJoined26.2-2DownloadAssets --rerun` refills it |
+| `Failed to open pack …\assets\objects\<hash>`, `Missing sound for event` or untranslated keys in a dev run | The shared NeoGradle asset cache (`caches/minecraft/assets`) misses objects of the index (26.2: 37 of index 32, refilled 2026-11-29) | `GW neoFormJoined26.2-2DownloadAssets --rerun "-Pnet.neoforged.gradle.caching.enabled=false"` (from `repo`; without the property NeoGradle's own execution cache skips the download and the task reports UP-TO-DATE) |
 
 ---
 

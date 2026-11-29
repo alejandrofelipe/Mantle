@@ -439,9 +439,14 @@ final class UiTestSelfChecks {
       if (!player.getItemBySlot(EquipmentSlot.HEAD).is(Items.IRON_HELMET)) {
         problems.add("the helmet set after closing the menu did not reach the client, head holds " + player.getItemBySlot(EquipmentSlot.HEAD));
       }
-      ServerPlayer server = serverPlayer(ctx, player.getUUID());
-      if (server.containerMenu != server.inventoryMenu) {
-        problems.add("the server still has the menu open: " + server.containerMenu);
+      UUID id = player.getUUID();
+      // server state is read on the server thread
+      String serverMenu = ctx.callOnServer(() -> {
+        ServerPlayer server = serverPlayer(ctx, id);
+        return server.containerMenu == server.inventoryMenu ? null : String.valueOf(server.containerMenu);
+      });
+      if (serverMenu != null) {
+        problems.add("the server still has the menu open: " + serverMenu);
       }
       if (!problems.isEmpty()) {
         throw new IllegalStateException("setScreen(null): " + String.join("; ", problems));

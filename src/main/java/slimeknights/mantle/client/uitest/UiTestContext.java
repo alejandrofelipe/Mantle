@@ -22,12 +22,19 @@ import slimeknights.mantle.client.render.RenderTargetCapture;
 import java.lang.reflect.Field;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.function.Supplier;
 
 /**
  * Helpers handed to scenarios; client-thread unless noted. Scenarios reach the screen and the main render target through these accessors
  * rather than {@link Minecraft} directly, so a version that moves them (26.2: {@code Minecraft#screen} to {@code Gui#screen()}) changes one place.
  */
 public record UiTestContext(Minecraft mc) {
+  /** Upper bound on waiting for {@link #callOnServer}, so a stuck server fails the scenario instead of hanging the client */
+  private static final long SERVER_CALL_TIMEOUT_SECONDS = 10;
+
   /** Context of the running client, for code without one handed in (tick listeners a scenario registers) */
   public static UiTestContext current() {
     return new UiTestContext(Minecraft.getInstance());
@@ -79,6 +86,23 @@ public record UiTestContext(Minecraft mc) {
   /** Schedules work on the server thread (rig building, BE mutation). */
   public void runOnServer(Runnable work) {
     Objects.requireNonNull(mc.getSingleplayerServer()).execute(work);
+  }
+
+  /**
+   * Reads server state on the server thread and waits for it, for checks on the client thread (server player menus, player list): reading
+   * it from the client thread races the server tick. Queued like {@link #runOnServer}, so it runs after the server work scheduled before it.
+   */
+  public <T> T callOnServer(Supplier<T> work) {
+    try {
+      return Objects.requireNonNull(mc.getSingleplayerServer(), "uitest: no integrated server").submit(work).get(SERVER_CALL_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+    } catch (ExecutionException e) {
+      throw new IllegalStateException("uitest: server call failed", e.getCause());
+    } catch (TimeoutException e) {
+      throw new IllegalStateException("uitest: server call timed out after " + SERVER_CALL_TIMEOUT_SECONDS + "s", e);
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      throw new IllegalStateException("uitest: interrupted waiting for the server", e);
+    }
   }
 
   /**

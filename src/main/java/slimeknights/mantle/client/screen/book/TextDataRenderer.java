@@ -15,8 +15,10 @@ import slimeknights.mantle.client.screen.book.element.BookElement;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
 public class TextDataRenderer {
 
@@ -26,19 +28,19 @@ public class TextDataRenderer {
    * {@code bold} or {@code reset} are found too. Null when nothing matches.
    */
   static @Nullable ChatFormatting formattingByName(@Nullable String name) {
-    if (name == null) {
-      return null;
-    }
-    String clean = cleanFormattingName(name);
-    for (ChatFormatting formatting : ChatFormatting.values()) {
-      if (cleanFormattingName(formatting.name()).equals(clean)) {
-        return formatting;
-      }
-    }
-    return null;
+    return name == null ? null : FORMATTING_BY_CLEAN_NAME.get(cleanFormattingName(name));
   }
 
-  private static String cleanFormattingName(String name) {
+  /** Formatting by cleaned name, built once: {@link #formattingByName} runs for every colored text item on every frame */
+  private static final Map<String, ChatFormatting> FORMATTING_BY_CLEAN_NAME = new HashMap<>();
+  static {
+    for (ChatFormatting formatting : ChatFormatting.values()) {
+      // first in declaration order wins, as the linear scan this replaces
+      FORMATTING_BY_CLEAN_NAME.putIfAbsent(cleanFormattingName(formatting.name()), formatting);
+    }
+  }
+
+  static String cleanFormattingName(String name) {
     return name.toLowerCase(Locale.ROOT).replaceAll("[^a-z]", "");
   }
 

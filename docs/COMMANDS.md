@@ -273,16 +273,16 @@ Set-Location "C:\Users\aleja\DEV\New Tinkers\repo"; $env:JAVA_HOME = "C:\Users\a
   `neoFormJoined26.2-2\raw.jar`; title `MC 26.1.2 -> MC 26.2`. Proof on Mantle: 114 → 62 after the map → 46 after the applier
   (second pass 0 edits); Tinkers 985 → 330 → 316 → 309 (AT). Access transformers: `Find-StaleAccessTransformer.ps1` against the
   `26.2-2` jar must print 0 problems (Mantle 11 entries after the end-of-milestone review dropped the orphaned `GameRenderer fogRenderer`, Tinkers 106).
-- **Battery on `26.2`** (end of M8 Phase 5; Mantle `aafa10bd`, Tinkers `b06ff7e48a`): Mantle `build` green; Tinkers `build` with **840
-  unit tests** (838 passing + 2 `@Disabled`), `runGameTestServer` **199/199** (198 Tinkers + vanilla `always_pass`),
-  `runClientUiTest` **69/69** results on OpenGL (68 scenarios incl. the self-checks + `mantle:suite_setup`; plus the expected
+- **Battery on `26.2`** (release state, M8 Phase 7; Mantle `330699eb`, Tinkers `2b644d23af`): Mantle `build` green; Tinkers `build` with **852
+  unit tests** (850 passing + 2 `@Disabled`), `runGameTestServer` **199/199** (198 Tinkers + vanilla `always_pass`),
+  `runClientUiTest` **75/75** results on OpenGL (74 scenarios incl. the self-checks + `mantle:suite_setup`; plus the expected
   `warn: mantle:world_upgrade`), and the Vulkan smoke below. Same tasks as the 26.1.2 notes, Java 25.
 - **Vulkan smoke run:** `runClientUiTest -PuitestBackend=vulkan` forces the graphics backend (see
   [`-PuitestBackend`](#uitest-graphics-backend)); `-PuitestTags` quoted as usual:
   ```powershell
   $env:JAVA_HOME = "C:\Users\aleja\scoop\apps\temurin25-jdk\current"; & "C:\Users\aleja\DEV\New Tinkers\tinkers\gradlew.bat" -p "C:\Users\aleja\DEV\New Tinkers\tinkers" runClientUiTest -PuitestBackend=vulkan "-PuitestTags=render,fluid,book,smoke"
   ```
-  Last result: **43/43** results twice (the `render,fluid,book,smoke` slice incl. `mantle:suite_setup`). OpenGL remains the full gate.
+  Last result: **49/49** results (the `render,fluid,book,smoke` slice incl. `mantle:suite_setup`, plus the same `warn: mantle:world_upgrade`; 43/43 before the end-of-milestone scenarios). OpenGL remains the full gate.
 - **NeoForge 26.2.0.95 early window:** the game takes over FML's early loading window (an OpenGL context) whatever the backend;
   on Vulkan `glfwCreateWindowSurface` fails and a blocking error dialog appears. Every uitest run therefore runs with
   `earlyWindowControl = false` (below); for a manual `runClient` on Vulkan, set it in `run/config/fml.toml` yourself.

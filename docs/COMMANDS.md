@@ -288,8 +288,8 @@ Set-Location "C:\Users\aleja\DEV\New Tinkers\repo"; $env:JAVA_HOME = "C:\Users\a
   `earlyWindowControl = false` (below); for a manual `runClient` on Vulkan, set it in `run/config/fml.toml` yourself.
 - **Client log checks** add, on 26.2: 0 shader compile errors and 0 validation messages on **both** backends, 0 `Error drawing
   entity` (a `getId()` on an entity built on a client level, whose id is 0: entities made for rendering need `setId(-1)`), and still 0 `Duplicate sprite`, missing
-  textures, `Can't create item stack`, creative tab errors, JEI errors; only the known `Missing FluidModel for fluid
-  'tconstruct:potion'`.
+  textures, `Can't create item stack`, creative tab errors, JEI errors, and since the post-M8 patch 0 `Missing FluidModel` (the potion
+  fluid's model is registered).
 - **After the first `runData`/`runServerData` on 26.2:** the golden diff needs `-Allow` for the vanilla-defaults omission
   (loot `bonus_rolls`, `add`, recipe `category`, `cookingtime`, geode defaults, `lower_size`), the 10 entity-predicate files, the
   sign blockstates/models and the structure `DataVersion` only; **tags must be byte-identical**

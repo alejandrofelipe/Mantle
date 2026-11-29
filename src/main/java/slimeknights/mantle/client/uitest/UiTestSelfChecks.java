@@ -4,6 +4,7 @@ import com.mojang.blaze3d.platform.NativeImage;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.gui.screens.PauseScreen;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.CharacterEvent;
 import net.minecraft.client.player.LocalPlayer;
@@ -17,6 +18,8 @@ import net.minecraft.world.inventory.ChestMenu;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.client.event.ClientTickEvent;
+import net.neoforged.neoforge.common.NeoForge;
 import org.jspecify.annotations.Nullable;
 import org.lwjgl.glfw.GLFW;
 import org.lwjgl.glfw.GLFWCharCallback;
@@ -39,6 +42,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
 import java.util.function.IntPredicate;
 
 /** Scenarios checking the suite itself, registered by {@link UiTestSuite#init()} */
@@ -453,6 +457,88 @@ final class UiTestSelfChecks {
 
   private static ServerPlayer serverPlayer(UiTestContext ctx, UUID id) {
     return Objects.requireNonNull(ctx.serverLevel().getServer().getPlayerList().getPlayer(id), "uitest: no server player");
+  }
+
+  /**
+   * The suite runs without the window focus: the window does not take it when shown ({@link UiTestWindow}) and the user may work in another
+   * window meanwhile. Vanilla opens the pause menu once the window has been unfocused for 500 ms in a world with no screen open
+   * ({@code Minecraft#pauseIfInactive}), which would cover in-world captures. A window that was never focused never pauses (vanilla's
+   * {@code lastActiveTime} still holds a value from another clock), so the scenario reports a real focus gain and then a loss to the game, as
+   * vanilla's focus handler does ({@code Window#focused}: focused for {@link #FOCUSED_TICKS} ticks, then unfocused), stays in the world with no
+   * screen for 1.5 s and checks every tick up to the capture that no pause menu opened and the game did not pause. Control: the game sees an
+   * unfocused window at the end.
+   */
+  static final class FocusLossScenario implements UiTestScenario {
+    /** Ticks the window is reported focused, so vanilla records an active time on the current clock */
+    private static final int FOCUSED_TICKS = 2;
+    private final List<String> problems = new ArrayList<>();
+    private int ticks = 0;
+    private final Consumer<ClientTickEvent.Post> watcher = event -> {
+      Minecraft mc = Minecraft.getInstance();
+      ticks++;
+      if (ticks == FOCUSED_TICKS) {
+        UiTestInput.setWindowFocused(mc.getWindow(), false);
+      }
+      if (problems.size() < 3 && (mc.gui.screen() instanceof PauseScreen || mc.isPaused())) {
+        problems.add("paused " + (ticks - FOCUSED_TICKS) + " tick(s) after the focus loss (screen " + mc.gui.screen() + ")");
+      }
+    };
+
+    @Override
+    public Identifier id() {
+      return Mantle.getResource("focus_loss");
+    }
+
+    @Override
+    public Set<String> tags() {
+      return Set.of(UiTestTags.SUITE, UiTestTags.SMOKE, UiTestTags.WORLD);
+    }
+
+    @Override
+    public void prepare(UiTestContext ctx) {
+      problems.clear();
+      ticks = 0;
+      // close first: vanilla grabs the cursor on setScreen(null) only while focused
+      ctx.setScreen(null);
+      UiTestInput.setWindowFocused(ctx.mc().getWindow(), true);
+      NeoForge.EVENT_BUS.addListener(ClientTickEvent.Post.class, watcher);
+    }
+
+    @Override
+    public int prepareSettleTicks() {
+      return FOCUSED_TICKS + 30; // then 1.5 s unfocused, three times vanilla's 500 ms
+    }
+
+    @Override
+    public void open(UiTestContext ctx) {
+      if (ctx.mc().getWindow().isFocused()) {
+        problems.add("control: the game still sees a focused window");
+      }
+    }
+
+    @Override
+    public int settleTicks() {
+      return 10;
+    }
+
+    @Override
+    public void close(UiTestContext ctx) {
+      NeoForge.EVENT_BUS.unregister(watcher);
+      if (ctx.screen() != null) {
+        problems.add("a screen opened in the world: " + ctx.screen());
+      }
+      Mantle.logger.info("uitest: {} frame rate throttle {}", id(), ctx.mc().getFramerateLimitTracker().getThrottleReason());
+      if (!problems.isEmpty()) {
+        throw new IllegalStateException("focus loss: " + String.join("; ", problems));
+      }
+    }
+
+    @Override
+    public void cleanup(UiTestContext ctx) {
+      NeoForge.EVENT_BUS.unregister(watcher);
+      UiTestInput.setWindowFocused(ctx.mc().getWindow(), false);
+      ctx.setScreen(null);
+    }
   }
 
   /**

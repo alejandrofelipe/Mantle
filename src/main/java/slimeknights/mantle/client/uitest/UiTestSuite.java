@@ -127,6 +127,7 @@ public class UiTestSuite {
     UiTestScenarios.register(new UiTestSelfChecks.ProgressHiddenScenario());
     UiTestScenarios.register(new UiTestSelfChecks.ClearInventoryScenario());
     UiTestScenarios.register(new UiTestSelfChecks.MenuCloseScenario());
+    UiTestScenarios.register(new UiTestSelfChecks.FocusLossScenario());
     UiTestScenarios.register(new UiTestSelfChecks.CaptureOrientationScenario());
     Mantle.logger.info("uitest: suite armed; {} scenario(s) registered so far (registry is snapshotted at world load)",
       UiTestScenarios.all().size());
@@ -217,6 +218,11 @@ public class UiTestSuite {
       problems.add("graphics backend is " + backend + ", expected " + expectedBackend);
     }
     Mantle.logger.info("uitest: graphics backend {}", backend);
+    // the window must not have taken the focus when shown, so the user can keep working in another window
+    String focus = UiTestWindow.focusProblem(mc.getWindow().handle());
+    if (focus != null) {
+      problems.add(focus);
+    }
     if (problems.isEmpty()) {
       results.put(SETUP_RESULT, "ok");
     } else {

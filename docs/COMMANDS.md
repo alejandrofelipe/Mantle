@@ -597,6 +597,31 @@ The suite verifies this before the first scenario and records it as `"mantle:sui
 (`"ok"` or `"fail: ..."`). A scenario that needs a mob tags it with `UiTestSuite.ALLOW_MOB_TAG`
 (`mantle_uitest_allow_mob`, e.g. `mob.addTag(...)` or `Tags:["mantle_uitest_allow_mob"]` in `/summon`) before spawning.
 
+**No focus needed (26.2, M8 Phase 5).** The uitest window opens without taking the focus, so you can keep playing or working in
+another app while the suite runs; it shows up behind the active window (on the taskbar), and losing or never having the focus
+changes nothing. Uitest runs only — `runClient` behaves as before.
+- **Not focused when shown.** Vanilla creates its window hidden and shows it with `glfwShowWindow` near the end of the
+  `Minecraft` constructor; GLFW then focuses it unless its `GLFW_FOCUS_ON_SHOW` attribute is false (on Windows the window itself
+  is shown with `SW_SHOWNA`, which does not activate it). Mantle's `UiTestWindow` turns the attribute off on the still hidden
+  window from `AddClientReloadListenersEvent`, which `ClientHooks#initClientHooks` fires right before that show (no mixin; a
+  creation hint set from mod code would be reset by vanilla's `glfwDefaultWindowHints` anyway). Nothing else in vanilla,
+  NeoForge or FML calls `glfwFocusWindow`/`glfwRequestWindowAttention` (jar scan); the run dir is windowed (`fullscreen:false`).
+- **No early loading window in uitest runs.** FML creates and shows that window (focused) before any mod code runs and the game
+  takes it over, so the Gradle task sets `earlyWindowControl = false` in `run/clientUiTest/config/fml.toml` before every run (it
+  also avoided a Vulkan boot failure on NeoForge 26.2.0.95). The boot shows no progress window until the game window appears.
+- **Unfocused is the normal state.** The suite drops the focus callback (input isolation, below), so the game sees an unfocused
+  window the whole run; vanilla's only focus-driven behaviour, pausing after 500 ms unfocused in a world, is off (above). Vanilla
+  does not throttle frames for an unfocused or covered window (`FramerateLimitTracker`): the limit only drops for a minimized
+  window (10 fps) and after 1 min / 10 min without input (`inactivityFpsLimit:afk`: 30 / 10 fps), which applies to every run
+  since OS input is dropped; captures are tick based, so slower frames only cost time. A covered window keeps rendering and
+  presenting. **Minimized is not supported:** vanilla keeps rendering into the off-screen target at 10 fps but skips presenting,
+  and Windows reports a 0×0 framebuffer for an iconified window; untested (restoring the window from the suite would activate
+  it), so don't minimize the window during a run.
+- Guarded by `mantle:suite_setup` (fails unless `GLFW_FOCUS_ON_SHOW` is `GLFW_FALSE` and was turned off while the window was
+  still hidden) and `mantle:focus_loss` (tags `suite`, `smoke`, `world`: reports a focus loss to the game, stays in the world
+  with no screen for 1.5 s and checks every tick until the capture that no pause menu opened and the game did not pause).
+  That the window really stays behind other windows is OS behaviour the suite can't observe: watch the first run.
+
 **Input isolation.** From the moment the suite arms (client setup) until it finishes — on every exit path: done, suite
 timeout, a failed setup — Mantle's `UiTestInput` swaps the GLFW callbacks vanilla installs for ones that drop the events:
 mouse move, buttons, scroll and file drop, keys, typed characters, IME composition and status, and window focus. Moving the mouse over
@@ -608,8 +633,9 @@ presses sent to a screen), which never goes through those callbacks.
   unfocused window, as in an unattended background run, so it never grabs or warps the cursor; you can move the mouse in
   and out of the window freely. A cursor already grabbed when the suite arms is released in place (no
   `MouseHandler#releaseMouse`, which would warp it).
-- **Pause on lost focus is off while the suite runs** (the run dir's `options.txt` has `pauseOnLostFocus:true`): an
-  unfocused window would otherwise open the pause menu over in-world captures. Restored at the end, not saved to disk.
+- **Pause on lost focus is off** — the Gradle task rewrites `pauseOnLostFocus:true` to `false` in the run dir's `options.txt`
+  before every run, and the suite turns it off in memory too while it runs: an unfocused window would otherwise open the pause
+  menu over in-world captures (see **No focus needed** below).
 - **Each scenario starts with the cursor at the window center**, where vanilla's grab and release used to leave it, so a
   scenario never depends on where the previous one parked the mouse.
 - **Holding Shift, Ctrl or Alt pauses the scenarios.** Code polling the keyboard directly

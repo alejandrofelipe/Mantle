@@ -108,6 +108,11 @@ final class UiTestInput {
     Mantle.logger.info("uitest: OS input restored");
   }
 
+  /** Sets the focus the game sees, as vanilla's focus callback ({@code Window#onFocus}) does; it is dropped while the input is isolated */
+  static void setWindowFocused(Window window, boolean focused) {
+    setField(WINDOW_FOCUSED, window, focused);
+  }
+
   private static <T extends Callback> T keep(List<Callback> list, T callback) {
     list.add(callback);
     return callback;

@@ -64,6 +64,7 @@ import slimeknights.mantle.client.screen.book.element.pip.StructurePiPRenderer;
 import slimeknights.mantle.client.screen.book.element.pip.StructureRenderState;
 import slimeknights.mantle.client.uitest.UiTestScenarios;
 import slimeknights.mantle.client.uitest.UiTestSuite;
+import slimeknights.mantle.client.uitest.UiTestWindow;
 import slimeknights.mantle.command.client.MantleClientCommand;
 import slimeknights.mantle.datagen.MantleTags;
 import slimeknights.mantle.fluid.texture.FluidTextureManager;
@@ -106,6 +107,14 @@ public class ClientEvents {
   static void registerPictureInPictureRenderers(RegisterPictureInPictureRenderersEvent event) {
     // 1.21.8: 3D content in GUIs is rendered to a texture by a picture-in-picture renderer
     event.register(StructureRenderState.class, StructurePiPRenderer::new);
+  }
+
+  /** uitest: ClientHooks#initClientHooks fires this right before vanilla shows the hidden window, the last chance to keep it from taking the focus */
+  @SubscribeEvent
+  static void keepUiTestWindowUnfocused(AddClientReloadListenersEvent event) {
+    if (UiTestScenarios.isActive()) {
+      UiTestWindow.keepFromTakingFocus(Minecraft.getInstance().getWindow());
+    }
   }
 
   @SubscribeEvent

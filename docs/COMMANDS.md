@@ -272,7 +272,7 @@ Set-Location "C:\Users\aleja\DEV\New Tinkers\repo"; $env:JAVA_HOME = "C:\Users\a
   ([Mechanical renames](#mechanical-renames-between-versions-rename-map)). Old jar `neoFormJoined26.1.2-1\raw.jar`, new jar
   `neoFormJoined26.2-2\raw.jar`; title `MC 26.1.2 -> MC 26.2`. Proof on Mantle: 114 → 62 after the map → 46 after the applier
   (second pass 0 edits); Tinkers 985 → 330 → 316 → 309 (AT). Access transformers: `Find-StaleAccessTransformer.ps1` against the
-  `26.2-2` jar must print 0 problems (Mantle 12 entries, Tinkers 106).
+  `26.2-2` jar must print 0 problems (Mantle 11 entries after the end-of-milestone review dropped the orphaned `GameRenderer fogRenderer`, Tinkers 106).
 - **Battery on `26.2`** (end of M8 Phase 5; Mantle `aafa10bd`, Tinkers `b06ff7e48a`): Mantle `build` green; Tinkers `build` with **840
   unit tests** (838 passing + 2 `@Disabled`), `runGameTestServer` **199/199** (198 Tinkers + vanilla `always_pass`),
   `runClientUiTest` **69/69** results on OpenGL (68 scenarios incl. the self-checks + `mantle:suite_setup`; plus the expected

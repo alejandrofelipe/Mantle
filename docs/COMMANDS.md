@@ -1,15 +1,18 @@
-# Build & Run Commands — Mantle / TinkersConstruct (MC 26.1.2 / NeoForge 26.1.2.130)
+# Build & Run Commands — Mantle / TinkersConstruct (MC 26.2 / NeoForge 26.2.0.95)
 
-> **Current target: MC 26.1.2 / NeoForge 26.1.2.130** (branch `26.1.2` in both repos, the M7 release: Mantle `1.18` /
-> Tinkers `3.17.0`; **every Gradle command there needs Java 25** — see the [26.1.2 notes](#2612-notes-m7)).
+> **Current target: MC 26.2 / NeoForge 26.2.0.95** (branch `26.2` in both repos, **M8 in progress, not released yet**;
+> **every Gradle command there needs Java 25** — see the [26.2 notes](#262-notes-m8)). **Latest release: MC 26.1.2 / NeoForge
+> 26.1.2.130** (branch `26.1.2`, the M7 release: Mantle `1.18` / Tinkers `3.17.0`; [26.1.2 notes](#2612-notes-m7)).
 > Released lines: `1.21.11` = the 1.21.11 release, `1.21.10` = the 1.21.10 release, `1.21.8` = the 1.21.8 release,
 > `1.21.5` = the 1.21.5 release, `1.21.3` = the 1.21.4 release, `1.21.1` = the 1.21.1 release (all Java 21).
 > The 1.21.1 notes below still apply except where the [1.21.4 notes](#1214-notes-m1), [1.21.8 notes](#1218-notes-m4),
-> [1.21.10 notes](#12110-notes-m5), [1.21.11 notes](#12111-notes-m6) or [26.1.2 notes](#2612-notes-m7) override them.
+> [1.21.10 notes](#12110-notes-m5), [1.21.11 notes](#12111-notes-m6), [26.1.2 notes](#2612-notes-m7) or
+> [26.2 notes](#262-notes-m8) override them.
 > Release tag messages follow [`RELEASE-TAGS.md`](RELEASE-TAGS.md).
 > Migration gotchas: [`1.21.1-to-1.21.4.md`](migration/1.21.1-to-1.21.4.md), [`1.21.4-to-1.21.5.md`](migration/1.21.4-to-1.21.5.md),
 > [`1.21.5-to-1.21.8.md`](migration/1.21.5-to-1.21.8.md), [`1.21.8-to-1.21.10.md`](migration/1.21.8-to-1.21.10.md),
-> [`1.21.10-to-1.21.11.md`](migration/1.21.10-to-1.21.11.md), [`1.21.11-to-26.1.2.md`](migration/1.21.11-to-26.1.2.md).
+> [`1.21.10-to-1.21.11.md`](migration/1.21.10-to-1.21.11.md), [`1.21.11-to-26.1.2.md`](migration/1.21.11-to-26.1.2.md),
+> [`26.1.2-to-26.2.md`](migration/26.1.2-to-26.2.md).
 
 Canonical, copy-paste-ready commands for this machine. The goal of this file is **zero retries**:
 every command here is written for the real environment probed on 2026-06-27. Read the
@@ -33,7 +36,7 @@ sections **before** running any Gradle task — skipping them is the #1 cause of
 | OS / shell | Windows 10, PowerShell 7 (`pwsh`) | **Use PowerShell for build commands.** Bash PATH is unreliable here (see `running-windows-scripts` skill). |
 | Default Java | Temurin **17** (`JAVA_HOME` → `C:\Users\aleja\scoop\apps\temurin17-jdk\current`) | MC 1.21.1 through 1.21.11 / NeoForge need **Java 21** — must override `JAVA_HOME` per command. From roadmap M7 (MC 26.1.2+) the game needs **Java 25** (installed at `C:\Users\aleja\scoop\apps\temurin25-jdk\current`). |
 | Repo root | `C:\Users\aleja\DEV\New Tinkers\repo` | The working dir of the shell tools is the **parent** (`New Tinkers`). Always target the repo explicitly. |
-| Branch | `26.1.2` | Current release (M7, Java 25). Released lines live on `1.21.11`, `1.21.10`, `1.21.8`, `1.21.5`, `1.21.3` (1.21.4) and `1.21.1` (Java 21). |
+| Branch | `26.2` | Active port (M8, Java 25), not released yet. Latest release: `26.1.2` (M7, Java 25). Released lines live on `1.21.11`, `1.21.10`, `1.21.8`, `1.21.5`, `1.21.3` (1.21.4) and `1.21.1` (Java 21). |
 | Gradle wrapper | **9.2.1** (`gradle/wrapper/gradle-wrapper.properties`) | Paired with NeoGradle **7.1.39** (used from 1.21.4 through 1.21.11; 1.21.1 used 7.1.38). Already set; don't downgrade. |
 | System Gradle | 9.5.1 (Scoop) | **Do not use** for build tasks — always use the wrapper (9.2.1), which pins the exact Gradle that NeoGradle 7.1.39 requires. |
 | Scoop CLI tools | `git` 2.54, `grep`, `fd`, `jq`, `python`, `dotnet-sdk` | Available; `git`/`grep` work in both Bash and PowerShell. |
@@ -252,6 +255,51 @@ Set-Location "C:\Users\aleja\DEV\New Tinkers\repo"; $env:JAVA_HOME = "C:\Users\a
   it transitively, a player installs it next to JEI). On 26.1.2 `kuma_version` pinned kuma-api to `26.1.2.4` at runtime (Balm's
   `26.1.2.2` crashes the client); 26.2 needs no pin (Balm `26.2.0.9` → kuma-api `26.2.0.1` boots fine).
 - Gotchas of the port: [`migration/1.21.11-to-26.1.2.md`](migration/1.21.11-to-26.1.2.md).
+
+## 26.2 notes (M8)
+
+- **Pins:** MC `26.2` (`[26.2,26.3)`), NeoForge `26.2.0.95`, **Java 25**, Gradle `9.2.1` + NeoGradle `7.1.39` + foojay `1.0.0`
+  unchanged (official `MDK-26.2-NeoGradle`), Lombok `1.18.42`, JEI `30.48.0.244` (needs `mezz_config` `0.6.6`; the 26.2 line is
+  frozen), Crafting Tweaks `26.2.0.4`, Balm `26.2.0.9` (→ kuma-api `26.2.0.1`, **no `kuma_version` pin any more**), JSON Things
+  `0.19.0`. `mod_version` / `mantle_version` stay `3.17.0` / `1.18` until the release (Mantle `1.19` / Tinkers `3.18.0`, Phase 7).
+- **NeoForm `26.2-2`** (cold setup + `compileJava` ≈ 8 min). The tree for reading and for the rename tools:
+  `repo\build\neoForm\neoFormJoined26.2-2\raw.jar` (classes) and
+  `repo\build\neoForm\neoFormJoined26.2-2\steps\transformSource\transformed\` (decompiled sources with NeoForge's patches); the
+  `neoFormJoined26.1.2-1` tree sits beside it. NeoForge classes: `javap` on
+  `C:\Users\aleja\scoop\apps\gradle\current\.gradle\caches\modules-2\files-2.1\net.neoforged\neoforge\26.2.0.95\…\neoforge-26.2.0.95-universal.jar`.
+- **Mechanical renames:** `maps/26.2.txt` + `maps/26.2-members.tsv` + `changed.tsv` are generated from `maps/26.2.overrides.txt`
+  with the commands above, using the new **`field`** and **`moved`** rule kinds
+  ([Mechanical renames](#mechanical-renames-between-versions-rename-map)). Old jar `neoFormJoined26.1.2-1\raw.jar`, new jar
+  `neoFormJoined26.2-2\raw.jar`; title `MC 26.1.2 -> MC 26.2`. Proof on Mantle: 114 → 62 after the map → 46 after the applier
+  (second pass 0 edits); Tinkers 985 → 330 → 316 → 309 (AT). Access transformers: `Find-StaleAccessTransformer.ps1` against the
+  `26.2-2` jar must print 0 problems (Mantle 12 entries, Tinkers 106).
+- **Battery on `26.2`** (end of M8 Phase 5; Mantle `aafa10bd`, Tinkers `b06ff7e48a`): Mantle `build` green; Tinkers `build` with **840
+  unit tests** (838 passing + 2 `@Disabled`), `runGameTestServer` **199/199** (198 Tinkers + vanilla `always_pass`),
+  `runClientUiTest` **69/69** results on OpenGL (68 scenarios incl. the self-checks + `mantle:suite_setup`; plus the expected
+  `warn: mantle:world_upgrade`), and the Vulkan smoke below. Same tasks as the 26.1.2 notes, Java 25.
+- **Vulkan smoke run:** `runClientUiTest -PuitestBackend=vulkan` forces the graphics backend (see
+  [`-PuitestBackend`](#uitest-graphics-backend)); `-PuitestTags` quoted as usual:
+  ```powershell
+  $env:JAVA_HOME = "C:\Users\aleja\scoop\apps\temurin25-jdk\current"; & "C:\Users\aleja\DEV\New Tinkers\tinkers\gradlew.bat" -p "C:\Users\aleja\DEV\New Tinkers\tinkers" runClientUiTest -PuitestBackend=vulkan "-PuitestTags=render,fluid,book,smoke"
+  ```
+  Last result: **43/43** results twice (the `render,fluid,book,smoke` slice incl. `mantle:suite_setup`). OpenGL remains the full gate.
+- **NeoForge 26.2.0.95 early window:** the game takes over FML's early loading window (an OpenGL context) whatever the backend;
+  on Vulkan `glfwCreateWindowSurface` fails and a blocking error dialog appears. Every uitest run therefore runs with
+  `earlyWindowControl = false` (below); for a manual `runClient` on Vulkan, set it in `run/config/fml.toml` yourself.
+- **Dev asset cache:** the shared NeoGradle asset index (`32`) misses 37 objects (34 `lang/*.json`, `sounds.json`,
+  `resourcepacks/high_contrast.zip`, `programmer_art.zip`): `Failed to open pack …\assets\objects\<hash>` lines and missing
+  translations in dev runs only. `neoFormJoined26.2-2DownloadAssets --rerun` should refill it (re-downloads from Mojang; not done).
+- **Client log checks** add, on 26.2: 0 shader compile errors and 0 validation messages on **both** backends, 0 `Error drawing
+  entity` (a `getId()` before the level: entities made for rendering need `setId(-1)`), and still 0 `Duplicate sprite`, missing
+  textures, `Can't create item stack`, creative tab errors, JEI errors; only the known `Missing FluidModel for fluid
+  'tconstruct:potion'`.
+- **After the first `runData`/`runServerData` on 26.2:** the golden diff needs `-Allow` for the vanilla-defaults omission
+  (loot `bonus_rolls`, `add`, recipe `category`, `cookingtime`, geode defaults, `lower_size`), the 10 entity-predicate files, the
+  sign blockstates/models and the structure `DataVersion` only; **tags must be byte-identical**
+  ([guide](migration/26.1.2-to-26.2.md#data)). Check that nothing appeared at the `C:\` drive root.
+- **Reference run for a visual review:** release worktrees outside the workspace (`C:\Users\aleja\DEV\nt-ref-2612\{repo,tinkers}`,
+  detached at `26.1.2` HEAD so both runs have the same scenarios), same suite, every PNG pair side by side.
+- Gotchas of the port: [`migration/26.1.2-to-26.2.md`](migration/26.1.2-to-26.2.md).
 
 ## Task reference
 
@@ -573,7 +621,9 @@ copy; a filtered run's folder holds only the scenarios it ran)
 (verified full run ≈ 6-7 min cold including the build, ~3 min in-world, zero leftover
 processes). The suite ignores your mouse and keyboard, so you can keep working while it runs (see **Input isolation**
 below). A green 26.1.2 run records 60 results: the 56 Tinkers scenarios, the Mantle self-checks `mantle:input_isolation`,
-`mantle:progress_hidden` and `mantle:clear_inventory`, plus `mantle:suite_setup` (below).
+`mantle:progress_hidden` and `mantle:clear_inventory`, plus `mantle:suite_setup` (below). A green **26.2** run records **69**
+(68 scenarios + `mantle:suite_setup`; the new self-checks are `mantle:capture_orientation`, `mantle:menu_close` and
+`mantle:focus_loss`) and the expected `warn: mantle:world_upgrade`.
 
 > **The task fails on any failing result (since M5).** The client always exits 0, so `runClientUiTest` deletes
 > `uitest-results.json` before launching and reads it after the client exits: it fails (`BUILD FAILED`, listing each
@@ -596,6 +646,17 @@ loaded later by a scenario's `/tp` included). Non-mob entities — armor stands,
 The suite verifies this before the first scenario and records it as `"mantle:suite_setup"` in `uitest-results.json`
 (`"ok"` or `"fail: ..."`). A scenario that needs a mob tags it with `UiTestSuite.ALLOW_MOB_TAG`
 (`mantle_uitest_allow_mob`, e.g. `mob.addTag(...)` or `Tags:["mantle_uitest_allow_mob"]` in `/summon`) before spawning.
+
+#### uitest graphics backend
+
+26.2 has two graphics backends (OpenGL and Vulkan; vanilla tries OpenGL first by default). `-PuitestBackend=<default|opengl|vulkan>`
+(Tinkers `build.gradle`) adds vanilla's `--graphicsBackend <value>` to the client arguments and sets the system property
+`mantle.uitest.backend`; unset, or blank (`-PuitestBackend=` counts as unset: vanilla would abort the boot on an empty value),
+the game picks its default. The suite logs `uitest: graphics backend …` and **fails `mantle:suite_setup` when the backend that
+came up differs from the requested one** (a silent fallback to OpenGL would make a "Vulkan" run meaningless;
+`UiTestSuite#backendMismatch`). Captures are backend-neutral: OpenGL waits on its own GL sync, other backends on the encoder
+fence (`RenderTargetCapture`). The default `runClientUiTest` (no property) is the OpenGL gate; the Vulkan run is a smoke slice
+(`"-PuitestTags=render,fluid,book,smoke"`, see the [26.2 notes](#262-notes-m8)).
 
 **No focus needed (26.2, M8 Phase 5).** The uitest window opens without taking the focus, so you can keep playing or working in
 another app while the suite runs; it shows up behind the active window (on the taskbar), and losing or never having the focus
@@ -788,6 +849,8 @@ allowed), e.g. `runGameTestServer -PgametestOnly=tconstruct:smeltery_*`; unset =
 | `dotnet`/script "not found" in Bash | Scoop PATH unreliable in Bash | Use the **PowerShell** tool |
 | `cd: permission denied` prompt | `cd` in a compound Bash command | Use the absolute `GW` form with `-p`, or `Set-Location` in PowerShell |
 | uitest client dies in `glfwCreateWindow` / `atio6axx.dll` before the menu | Windows session locked (no usable display for GL) | Unlock the screen and rerun once — not a flake to retry in a loop |
+| A blocking error dialog at start on Vulkan (`glfwCreateWindowSurface` failed) | NeoForge 26.2.0.95 takes over FML's early loading window (an OpenGL context) whatever the backend | `earlyWindowControl = false` in the run dir's `config/fml.toml` (every `runClientUiTest` run sets it) |
+| `Failed to open pack …\assets\objects\<hash>` ×36 and untranslated keys in a dev run | The shared NeoGradle asset cache misses 37 objects of index 32 | Dev-only; `neoFormJoined26.2-2DownloadAssets --rerun` refills it |
 
 ---
 

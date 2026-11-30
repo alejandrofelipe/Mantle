@@ -766,8 +766,41 @@ menu each tick: armor set later (only the inventory menu has those slots) never 
 the block (`trimmed_armor` failed twice in a row right after `dynamic_item_icons` in the Vulkan subset `render,fluid,book,smoke`,
 M8 Phase 4: "worn HELMET lacks its trim, found air", the melter menu opened through `useBlock` left open; fixed in Phase 5). Guarded by `mantle:menu_close` (tags `suite`,
 `smoke`, `gui`): the server opens a chest menu, the scenario closes it through the context, a helmet set afterwards must reach the client.
+**Baseline reset between scenarios (`UiTestBaseline`, test-volume strategy phase 4).** Before every scenario (and once after the last) the suite
+puts the player back to the state it found after the world warmup, so a scenario runs the same alone, in its tag slice and in the full order:
+- **What it resets:** position, yaw and pitch of the suite spawn (logged as `uitest: baseline Spawn[…]`), with the body, head and hand sway turned
+  the same way (`yBodyRot`/`yBodyRotO`/`yHeadRot`/`yHeadRotO`/`xBob`/`yBob`: a teleport does not set them on the local player, so the body kept the
+  previous scenario's offset, clamped to 50° of the head — the javelin flake); the spawn game mode and hotbar slot; an empty inventory and carried
+  stack (the committed world's player holds a `materials_and_you` book, cleared too); no effects; no screen and no menu, closed on the server too;
+  no item in use and every key mapping released; no fishing hook; no fire, full air, health and food, no hurt time, no velocity; first person
+  camera on the player; HUD shown; no particles; server ticks not frozen; and every entity spawned during the run (rigs, mobs, projectiles,
+  dropped items: tracked from `EntityJoinLevelEvent`, not loaded from disk, never a player) removed, and kept out if its chunk loads again later.
+  Time and weather are not touched (the suite does not set them).
+- **How:** the client half runs at once; the server half (one `runOnServer` task) runs 2 ticks later, so commands the finished scenario's
+  `cleanup` sent land first; the suite then waits until the client sees the reset (typically 3 ticks, at most 60), re-applies the client-only
+  rotation fields, clears the particles and **verifies** the whole baseline, client and server player. What it could not reset fails the
+  scenario that ran before it (`fail: baseline reset after it: …`; before the first scenario, `mantle:suite_setup`). The log closes with
+  `uitest: N baseline reset(s), T tick(s) in total, slowest S tick(s)`.
+- **For scenario authors:** prepare still states its own starting state (checklist below) — the reset makes a missing step deterministic, it
+  does not replace it. Each scenario starts at the spawn, about 700 blocks from the far Tinkers sites, so a world scenario teleports there itself
+  and waits for its chunks, exactly as when run alone. A scenario that tests leftover state (an effect the game should remove, a menu left open)
+  sets that state up itself.
+- Guarded by `mantle:baseline_reset` (tags `suite`, `smoke`, `world`): it dirties survival mode, another hotbar slot with a shield in use, a fishing
+  rod with its hook out, an effect with particles, fire, a pig, the player moved and turned, a chest menu open on the server, third person camera,
+  hidden HUD, then the held use key, the body and head turned off the view and more particles; it checks the dirt landed (control) and has no
+  cleanup. The reset after it must verify clean. Mutations (`-PuitestOnly=baseline_reset`): the reset doing nothing → red with 20 problems;
+  only the body realignment skipped → red, `body yaw 150.5 … expected 100.5` (and `mantle:suite_setup` red with `body yaw 50.5`: the world's
+  saved player starts with the body 50° off the head, the javelin's "50° alone").
 
-**Deterministic-setup checklist (author and reviewer).** A scenario states its whole starting state instead of inheriting it:
+**State dump on failure.** When a scenario fails (any phase, a timeout, the suite timeout) or a reset after it leaves state, the suite writes
+`uitest-screenshots/<id path>.fail.txt` (one section per failure, appended) and logs the same as one line (`uitest: state at <id>: …`): the
+previous scenario, position, yaw/pitch, body and head yaw (and their previous-tick values, body off the head), game mode, hotbar slot, health,
+food, fire, air, hurt time, held items, item in use and ticks left, fishing hook, effects, screen and client/server menu, camera, HUD, FOV
+modifier, particle counts, keys down, entities within 16 blocks, game and clock time, rain, tick freeze. It is what makes a red run diagnosable
+in one run (the first red rod run would have named the scenario's own Magnetic particles).
+
+**Deterministic-setup checklist (author and reviewer).** A scenario states its whole starting state instead of inheriting it (the suite's
+baseline reset above makes the start identical in every order, but a scenario must not lean on what the spawn happens to be):
 - **State the whole starting state**: game mode, position, yaw and pitch **and** body/head rotation (`yBodyRot`, `yHeadRot` and
   their previous-tick fields), selected hotbar slot, inventory (`UiTestContext#clearInventory()`), no effects, no open menu
   (`setScreen(null)`), cursor parked.
@@ -779,8 +812,8 @@ M8 Phase 4: "worn HELMET lacks its trim, found air", the melter menu opened thro
 - **Pixel asserts:** a positive and a negative control in the same frame; the limit at the midpoint of the measured red and
   green values, both recorded; regions calibrated on at least three runs (alone, slice, full); no translucent background behind
   the measured region, or mask it.
-- **A failure message that diagnoses in one run:** measured value, limit, and the surrounding state (effects, particle count,
-  nearby entities, rotations, open menu).
+- **A failure message that diagnoses in one run:** measured value and limit; the surrounding state (effects, particle count,
+  nearby entities, rotations, open menu) is in the suite's state dump, `<id>.fail.txt`.
 - **A stated cause about vanilla behaviour cites the decompiled method or a discriminating measurement.**
 
 **Admission of a new scenario.** Before it joins the suite: green **alone twice**, green **inside its tag slice twice**
@@ -829,7 +862,7 @@ Tags are defined once: the shared ones as constants in Mantle's `UiTestTags`, a 
 | Tag | Defined by | Meaning |
 |-----|------------|---------|
 | `smoke` | Mantle | quick cross-section: `tinker_station` (station GUI), `casting_pour` (in-world render), `book_materials_and_you`, `jei_melting_category`, plus the suite self-checks — boot is covered by `mantle:suite_setup` (≈15 s in-world, ≈1 min 15 s with Gradle) |
-| `suite` | Mantle | checks of the suite itself: `mantle:input_isolation`, `mantle:progress_hidden`, `mantle:clear_inventory`, `mantle:menu_close` |
+| `suite` | Mantle | checks of the suite itself: `mantle:input_isolation`, `mantle:progress_hidden`, `mantle:clear_inventory`, `mantle:menu_close`, `mantle:focus_loss`, `mantle:capture_orientation`, `mantle:baseline_reset` |
 | `gui` | Mantle | captures or checks a screen |
 | `world` | Mantle | captures the world with no screen open (rigs, HUD) |
 | `render` | Mantle | model, texture, atlas or render type checks |

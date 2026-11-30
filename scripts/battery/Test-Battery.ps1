@@ -59,10 +59,18 @@ try {
   Assert-True 'failed-only plan: no mantle:suite_setup => environment' ($plan.environment)
   $plan = Get-FailedOnlyPlan $null $order
   Assert-True 'failed-only plan: results missing => environment' ($plan.environment)
+  $plan = Get-FailedOnlyPlan (Get-UiTestResults (Join-Path $fx 'uitest-results-suite-timeout.json')) $order
+  Assert-True 'failed-only plan: suite timeout ("suite", no namespace) is a suite result, not a scenario to rerun' ($plan.environment -and @($plan.ids).Count -eq 0 -and $plan.reason -match 'suite timeout') ($plan | ConvertTo-Json -Compress)
+  $plan = Get-FailedOnlyPlan (Get-UiTestResults (Join-Path $fx 'uitest-results-reset-failed.json')) $order
+  Assert-True 'failed-only plan: suite_setup failed by the baseline reset => framework failure, not environment' (-not $plan.environment -and $plan.framework -and @($plan.ids).Count -eq 0) ($plan | ConvertTo-Json -Compress)
+  $plan = Get-FailedOnlyPlan (Get-UiTestResults (Join-Path $fx 'uitest-results-suite-failed.json')) $order
+  Assert-True 'failed-only plan: suite_setup failed otherwise => environment, not framework' ($plan.environment -and -not $plan.framework)
   Assert-True 'uitest path of an id' ((Get-UiTestPath 'tconstruct:use_model_rod') -eq 'use_model_rod')
   $cl = Get-ClientLogFindings (Join-Path $fx 'uitest-latest.log')
   Assert-True 'client log checks: Duplicate sprite 1, FATAL task 1, others 0' ($cl['Duplicate sprite'].count -eq 1 -and $cl['Error executing task (FATAL)'].count -eq 1 -and $cl['Missing FluidModel'].count -eq 0)
   Assert-True 'client log checks: vanilla missing texture counted, a passing item_atlas_grid line not' ($cl['missing textures'].count -eq 1 -and $cl['missing textures'].first[0] -match 'Using missing texture') ($cl['missing textures'] | ConvertTo-Json -Compress)
+  Assert-True 'client log hits: the three checks with hits' ((@(Get-ClientLogHits $cl) -join ',') -eq 'Duplicate sprite=1,missing textures=1,Error executing task (FATAL)=1') (@(Get-ClientLogHits $cl) -join ',')
+  Assert-True 'client log hits: a clean log (with a passing item_atlas_grid line) has none' (@(Get-ClientLogHits (Get-ClientLogFindings (Join-Path $fx 'uitest-latest-clean.log'))).Count -eq 0)
 
   $lock = Test-SessionLocked
   Assert-True 'lock probe returns a verdict' ($null -ne $lock -and $lock.Contains('locked') -and $lock.Contains('inputDesktop')) ($lock | ConvertTo-Json -Compress)
@@ -107,10 +115,16 @@ exit /b 0
 :uitest
 if not exist "%D%run\clientUiTest\logs" mkdir "%D%run\clientUiTest\logs"
 if "%BATTERY_UITEST%"=="crash" exit /b 1
-type "%BATTERY_FX%\uitest-latest.log" > "%D%run\clientUiTest\logs\latest.log"
+set UILOG=uitest-latest.log
+if "%BATTERY_UILOG%"=="clean" set UILOG=uitest-latest-clean.log
+type "%BATTERY_FX%\%UILOG%" > "%D%run\clientUiTest\logs\latest.log"
 if "%BATTERY_UITEST%"=="green" goto uitestgreen
 if "%BATTERY_UITEST%"=="env" goto uitestenv
+if "%BATTERY_UITEST%"=="reset" goto uitestreset
 type "%BATTERY_FX%\uitest-results-red.json" > "%D%run\clientUiTest\uitest-results.json"
+exit /b 1
+:uitestreset
+type "%BATTERY_FX%\uitest-results-reset-failed.json" > "%D%run\clientUiTest\uitest-results.json"
 exit /b 1
 :uitestgreen
 type "%BATTERY_FX%\uitest-results-green.json" > "%D%run\clientUiTest\uitest-results.json"
@@ -155,6 +169,18 @@ exit /b 1
   Assert-True 'dry run Mantle T1: Mantle build + Tinkers build' ($d.Code -eq 0 -and $d.Out -match 'build \(tinkers\)' -and $d.Out -match [regex]::Escape("$tinkers\gradlew.bat")) $d.Out
   $d = Invoke-Battery-Child @('-Repo', (Join-Path $root 'missing'), '-Tier', '1')
   Assert-True 'missing repo => exit 2' ($d.Code -eq 2)
+  $d = Invoke-Battery-Child @('-Repo', $tinkers, '-Tier', '1', '-DryRun')
+  Assert-True 'clean tree: no uncommitted-changes warning' ($d.Out -notmatch 'uncommitted changes') $d.Out
+  $untracked = Join-Path $tinkers 'src\main\java\slimeknights\tconstruct\B.java'
+  Set-Content $untracked 'class B {}'
+  $d = Invoke-Battery-Child @('-Repo', $tinkers, '-Tier', '1', '-DryRun')
+  Remove-Item -LiteralPath $untracked
+  Assert-True 'an untracked .java under src/ makes the tree dirty' ($d.Out -match 'uncommitted changes') $d.Out
+  $untracked = Join-Path $tinkers 'notes.txt'
+  Set-Content $untracked 'scratch'
+  $d = Invoke-Battery-Child @('-Repo', $tinkers, '-Tier', '1', '-DryRun')
+  Remove-Item -LiteralPath $untracked
+  Assert-True 'an untracked file outside src/ does not' ($d.Out -notmatch 'uncommitted changes') $d.Out
 
   # --- real runs on the fake pair ------------------------------------------------------------------------------------------------
   $head = (& git -C $tinkers rev-parse HEAD).Trim()
@@ -173,17 +199,34 @@ exit /b 1
   $run = Invoke-Battery-Child @('-Repo', $tinkers, '-Tier', '2', '-Tags', 'smoke', '-SkipLockCheck')
   Assert-True 'environment failure: reported, no failed-only command' ($run.Code -eq 1 -and $run.Out -match 'ENVIRONMENT failure' -and $run.Out -notmatch 'Failed-only reruns') $run.Out
 
+  $env:BATTERY_UITEST = 'reset'
+  $run = Invoke-Battery-Child @('-Repo', $tinkers, '-Tier', '2', '-Tags', 'smoke', '-SkipLockCheck')
+  Assert-True 'baseline reset failed before the first scenario: framework failure, not environment, no rerun command' ($run.Code -eq 1 -and $run.Out -match 'SUITE FRAMEWORK failure' -and $run.Out -notmatch 'ENVIRONMENT failure' -and $run.Out -notmatch 'Failed-only reruns') $run.Out
+
   $env:BATTERY_UITEST = 'crash'
   $run = Invoke-Battery-Child @('-Repo', $tinkers, '-Tier', '2', '-Only', 'smeltery', '-SkipLockCheck')
   Assert-True 'client died, no results file: environment failure' ($run.Code -eq 1 -and $run.Out -match 'ENVIRONMENT failure' -and $run.Out -match 'not written by this run') $run.Out
 
+  # the client log checks gate every uitest step: Gradle green + a FATAL line in a T2 slice => red
   $env:BATTERY_UITEST = 'green'
+  $run = Invoke-Battery-Child @('-Repo', $tinkers, '-Tier', '2', '-Tags', 'smoke', '-SkipLockCheck')
+  $rec = Get-Content $recordFile -Raw | ConvertFrom-Json
+  Assert-True 'T2 slice, Gradle green, client log with hits: exit 1, record red' ($run.Code -eq 1 -and $rec.result -eq 'red' -and $rec.steps[-1].exitCode -eq 0) $run.Out
+  Assert-True 'T2 slice: the FATAL check is read and named' ($rec.clientLog.'runClientUiTest (slice)'.'Error executing task (FATAL)'.count -eq 1 -and $run.Out -match 'RED at .runClientUiTest \(slice\).: Gradle exited 0' -and $run.Out -match 'Error executing task \(FATAL\)=1') $run.Out
+
+  $run = Invoke-Battery-Child @('-Repo', $tinkers, '-Tier', '4', '-SkipLockCheck')
+  $rec = Get-Content $recordFile -Raw | ConvertFrom-Json
+  Assert-True 'T4, Gradle green, client log with hits: exit 1, record red at the full uitest' ($run.Code -eq 1 -and $rec.result -eq 'red' -and @($rec.steps).Count -eq 6 -and $rec.steps[-1].name -eq 'runClientUiTest (full)') $run.Out
+  Assert-True 'T4 with hits: client-log findings recorded and printed' ($rec.clientLog.'runClientUiTest (full)'.'Duplicate sprite'.count -eq 1 -and $run.Out -match 'Duplicate sprite = 1') $run.Out
+
+  $env:BATTERY_UILOG = 'clean'
   $env:BATTERY_ORPHAN = '1'
   $run = Invoke-Battery-Child @('-Repo', $tinkers, '-Tier', '4', '-SkipLockCheck')
   $env:BATTERY_ORPHAN = ''
+  $env:BATTERY_UILOG = ''
   $rec = Get-Content $recordFile -Raw | ConvertFrom-Json
-  Assert-True 'green T4 run: exit 0, record green, all steps' ($run.Code -eq 0 -and $rec.result -eq 'green' -and @($rec.steps).Count -eq 6) $run.Out
-  Assert-True 'green T4 run: client-log findings recorded' ($rec.clientLog.'Duplicate sprite'.count -eq 1 -and $run.Out -match 'Duplicate sprite = 1') $run.Out
+  Assert-True 'green T4 run (clean client log): exit 0, record green, all steps' ($run.Code -eq 0 -and $rec.result -eq 'green' -and @($rec.steps).Count -eq 6) $run.Out
+  Assert-True 'green T4 run: client-log checks all 0' ($rec.clientLog.'runClientUiTest (full)'.'Duplicate sprite'.count -eq 0 -and $run.Out -match 'client log runClientUiTest \(full\): all checks 0') $run.Out
   Assert-True 'green T4 run: the orphan left by build was swept' (@($rec.sweptOrphans).Count -ge 1 -and @(Get-PairProcesses $pair).Count -eq 0) $run.Out
 
   # --- pre-flight refuses a leftover of the pair ---------------------------------------------------------------------------------
@@ -197,7 +240,7 @@ exit /b 1
     Assert-True 'a leftover of another pair is not seen' (@(Get-PairProcesses (Join-Path $root 'otherpair')).Count -eq 0)
   } finally { Stop-Tree $dummy.Id }
 } finally {
-  Remove-Item Env:BATTERY_FX, Env:BATTERY_UITEST, Env:BATTERY_ORPHAN -ErrorAction SilentlyContinue
+  Remove-Item Env:BATTERY_FX, Env:BATTERY_UITEST, Env:BATTERY_ORPHAN, Env:BATTERY_UILOG -ErrorAction SilentlyContinue
   # every dummy of this run (any process name, e.g. the ping under a dummy cmd), also when a case failed
   Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -and $_.CommandLine.IndexOf($root, [StringComparison]::OrdinalIgnoreCase) -ge 0 } | ForEach-Object { Stop-Tree $_.ProcessId }
   Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue

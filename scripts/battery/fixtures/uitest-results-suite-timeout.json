@@ -1,0 +1,5 @@
+{
+  "mantle:suite_setup": "ok",
+  "tconstruct:tinker_station": "ok",
+  "suite": "fail: suite timeout (Shift, Ctrl or Alt was held over the window for 12000 tick(s))"
+}

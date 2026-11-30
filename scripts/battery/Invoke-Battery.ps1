@@ -7,9 +7,11 @@
   not looked at), an unlocked screen when a uitest step is planned, JAVA_HOME present. Then one Gradle run at a time, each
   logged to build\battery\<sha>-<n>-<task>.log; the first failure stops the queue. A red uitest step prints the failed ids, the
   scenario that ran before each and the failed-only commands (COMMANDS.md "Red runs"); a client that died before the world is
-  reported as an environment failure, without a rerun command. At the end (and on any error) the processes of the pair are
-  swept. The record build\battery\<sha>.json holds the tier, the head commit, each step's command, exit code and duration, the
-  unit / gametest / uitest counts, the jar's neoforge.mods.toml version lines and, for T4, the client-log checks.
+  reported as an environment failure, without a rerun command. After every uitest step the client log checks run (COMMANDS.md
+  "Client log checks" and the result-reading rule): any hit (Duplicate sprite, missing textures, a FATAL "Error executing
+  task", ...) makes the step red even when Gradle exited 0. At the end (and on any error) the processes of the pair are swept.
+  The record build\battery\<sha>.json holds the tier, the head commit, each step's command, exit code and duration, the
+  unit / gametest / uitest counts, the jar's neoforge.mods.toml version lines and the client-log checks of each uitest step.
 
   Tiers (Mantle: the Mantle build, then the Tinkers build and suites in -Tinkers):
     T0  nothing
@@ -17,8 +19,9 @@
     T2  build [+ runData + runServerData + golden diff (-Datagen)] [+ runGameTestServer (-GameTest)]
         [+ uitest -Only alone] [+ uitest -Tags slice]
     T3  build + runGameTestServer [+ uitest -Only alone] + uitest (-Tags + smoke)
-    T4  build + runData + runServerData + golden diff + runGameTestServer + full uitest [+ Vulkan slice (-Vulkan)] + jar check
-        + client-log checks; the PNG sample review stays manual (printed)
+    T4  build + runData + runServerData + golden diff + runGameTestServer + full uitest [+ Vulkan slice (-Vulkan)] + jar check;
+        the PNG sample review stays manual (printed)
+    Every uitest step (T2-T4) is followed by the client-log checks.
 
   Exit codes: 0 green, 1 a step failed (red), 2 pre-flight refused or usage error.
 
@@ -55,7 +58,9 @@ $head = (& git -C $Repo rev-parse HEAD 2>$null)
 if ($LASTEXITCODE -ne 0) { Write-Host "usage: not a git work tree: $Repo"; exit 2 }
 $head = $head.Trim()
 $branch = (& git -C $Repo rev-parse --abbrev-ref HEAD).Trim()
-$dirty = [bool](& git -C $Repo status --porcelain --untracked-files=no)
+# dirty: a tracked change anywhere, or an untracked file under src/ (an untracked .java is compiled into the build)
+$dirty = [bool](& git -C $Repo status --porcelain --untracked-files=no) -or
+  [bool](& git -C $Repo status --porcelain --untracked-files=all -- src | Where-Object { $_ -like '`?`? *' })
 $isMantle = (Test-Path -LiteralPath (Join-Path $Repo 'src/main/java/slimeknights/mantle')) -and -not (Test-Path -LiteralPath (Join-Path $Repo 'src/main/java/slimeknights/tconstruct'))
 $pairRoot = Split-Path $Repo -Parent
 if (-not $Tinkers) { $Tinkers = if ($isMantle) { Join-Path $pairRoot 'tinkers' } else { $Repo } }
@@ -114,7 +119,8 @@ Write-Host 'Plan:'
 if ($steps.Count -eq 0) { Write-Host '  nothing to run (T0)' }
 $n = 0
 foreach ($s in $steps) { $n++; Write-Host ("  {0}. {1,-34} {2}" -f $n, $s.Name, (Format-Command $s)) }
-if ($Tier -eq 4) { Write-Host '  then: jar neoforge.mods.toml check, client-log checks; manual: PNG sample review, mantle_range against the Mantle tag' }
+if ($hasUitest) { Write-Host '  after each uitest step: client-log checks (any hit => red)' }
+if ($Tier -eq 4) { Write-Host '  then: jar neoforge.mods.toml check; manual: PNG sample review, mantle_range against the Mantle tag' }
 
 # --- pre-flight ----------------------------------------------------------------------------------------------------------------
 $refuse = New-Object System.Collections.Generic.List[string]
@@ -200,12 +206,20 @@ try {
           if ($watch.Elapsed.TotalSeconds -lt 60 -and -not $plan.environment) { $plan.reason = 'note: the run took under a minute' }
           $record.failedOnly = $plan
         }
-        if ($s.Name -eq 'runClientUiTest (full)') { $record.clientLog = Get-ClientLogFindings (Join-Path $Tinkers 'run\clientUiTest\logs\latest.log') }
+        # the client log checks after every uitest step (COMMANDS.md "Client log checks" and the result-reading rule: a FATAL
+        # "Error executing task" overrides an "ok" in the JSON); a hit makes the step red even when Gradle exited 0
+        $clientLogFile = Join-Path $Tinkers 'run\clientUiTest\logs\latest.log'
+        $findings = $null
+        if ((Test-Path -LiteralPath $clientLogFile) -and (Get-Item -LiteralPath $clientLogFile).LastWriteTime -ge $started) { $findings = Get-ClientLogFindings $clientLogFile }
+        if (-not $record.clientLog) { $record.clientLog = [ordered]@{} }
+        $record.clientLog[$s.Name] = $findings
+        $hits = @(Get-ClientLogHits $findings)
+        if ($hits.Count) { $entry['clientLogHits'] = $hits }
       }
     }
     $stepRecords.Add($entry)
-    Write-Host ("      exit {0} in {1}s" -f $code, $entry.seconds)
-    if ($code -ne 0) { $failedStep = $s; break }
+    Write-Host ("      exit {0} in {1}s{2}" -f $code, $entry.seconds, $(if ($entry.Contains('clientLogHits')) { "; client log checks: $($entry['clientLogHits'] -join ', ') (expected 0)" } else { '' }))
+    if ($code -ne 0 -or $entry.Contains('clientLogHits')) { $failedStep = $s; break }
   }
 
   if ($Tier -eq 4 -and -not $failedStep) {
@@ -245,13 +259,19 @@ if ($record.counts.Contains('uitest')) {
 }
 if ($record.jar) { foreach ($k in $record.jar.Keys) { Write-Host "jar $k : $($record.jar[$k] -join ' | ')" } }
 if ($record.clientLog) {
-  $bad = @($record.clientLog.Keys | Where-Object { $record.clientLog[$_].count -gt 0 })
-  if ($bad.Count) { foreach ($k in $bad) { Write-Host "client log: $k = $($record.clientLog[$k].count) (expected 0); e.g. $($record.clientLog[$k].first[0])" } } else { Write-Host 'client log checks: all 0' }
+  foreach ($step in $record.clientLog.Keys) {
+    $f = $record.clientLog[$step]
+    if ($null -eq $f) { Write-Host "client log ${step}: not written by this run"; continue }
+    $bad = @($f.Keys | Where-Object { $f[$_].count -gt 0 })
+    if ($bad.Count) { foreach ($k in $bad) { Write-Host "client log ${step}: $k = $($f[$k].count) (expected 0); e.g. $($f[$k].first[0])" } } else { Write-Host "client log ${step}: all checks 0" }
+  }
 }
 if ($record.failedOnly) {
   $p = $record.failedOnly
   if ($p.environment) {
     Write-Host "uitest red: ENVIRONMENT failure — $($p.reason). Not a test result: do not rerun in a loop (COMMANDS.md Red runs)."
+  } elseif ($p.framework) {
+    Write-Host "uitest red: SUITE FRAMEWORK failure — $($p.reason). The world loaded, so not the locked screen: reproduce with the suite's own slice (-PuitestTags=suite,smoke) and read the state dump."
   } else {
     Write-Host "uitest red: failed scenario(s): $($p.ids -join ', ')"
     $paths = @($p.ids | ForEach-Object { Get-UiTestPath $_ })
@@ -267,7 +287,14 @@ if ($record.failedOnly) {
     }
   }
 }
-if ($failedStep) { Write-Host "RED at '$($failedStep.Name)'; last lines of its log:"; Get-Content -LiteralPath ($stepRecords[-1].log) -Tail 25 | ForEach-Object { Write-Host "  | $_" } }
+if ($failedStep) {
+  $last = $stepRecords[-1]
+  if ($last.exitCode -eq 0 -and $last.Contains('clientLogHits')) {
+    Write-Host "RED at '$($failedStep.Name)': Gradle exited 0 but the client log checks found $($last['clientLogHits'] -join ', ') (expected 0; see the client log lines above)"
+  } else {
+    Write-Host "RED at '$($failedStep.Name)'; last lines of its log:"; Get-Content -LiteralPath ($last.log) -Tail 25 | ForEach-Object { Write-Host "  | $_" }
+  }
+}
 foreach ($m in $record.manual) { Write-Host "manual: $m" }
 Write-Host "record: $recordFile ($($record.result))"
 exit $exitCode

@@ -666,11 +666,11 @@ final class UiTestSelfChecks {
    * dirties the state the known flaky scenarios inherited, checks it landed (control) and leaves it behind, with no cleanup: survival mode, a
    * shield held and used in another hotbar slot, a fishing rod in the off hand with its hook out, an effect with particles, fire, a pig next to the
    * player, the player moved and turned, a chest menu open on the server, the camera in third person, the HUD hidden; after the capture also the
-   * use key held, the body and head turned off the view, and extra particles. The reset that follows verifies the baseline and records what it
+   * use key held, the body and head turned off the view, extra particles, and a stack only the client has. The reset that follows verifies the baseline and records what it
    * could not reset as a failure of this scenario, so without the reset this scenario is red, also when it runs last or alone.
    */
   static final class BaselineResetScenario implements UiTestScenario {
-    private static final int DIRTY_SLOT = 3;
+    private static final int DIRTY_SLOT = 3, GHOST_SLOT = 5;
 
     @Override
     public Identifier id() {
@@ -696,8 +696,12 @@ final class UiTestSelfChecks {
         player.teleportTo(level, player.getX() + 2, player.getY(), player.getZ() + 2, Set.of(), player.getYRot() + 90, 30, true);
         player.addEffect(new MobEffectInstance(MobEffects.SPEED, 6000, 0, false, true, true));
         player.setRemainingFireTicks(200);
-        // the hook stays out while the player holds a rod in either hand (FishingHook#shouldStopFishing)
-        level.addFreshEntity(new FishingHook(player, level, 0, 0));
+        // the hook stays out while the player holds a rod in either hand (FishingHook#shouldStopFishing); placed on the ground next to the player
+        // instead of cast, so it does not depend on where a cast lands
+        FishingHook hook = new FishingHook(player, level, 0, 0);
+        hook.setPos(player.getX() - 1.5, player.getY(), player.getZ());
+        hook.setDeltaMovement(Vec3.ZERO);
+        level.addFreshEntity(hook);
         Pig pig = Objects.requireNonNull(EntityTypes.PIG.create(level, EntitySpawnReason.COMMAND), "uitest: no pig");
         pig.addTag(UiTestSuite.ALLOW_MOB_TAG);
         pig.setNoAi(true);
@@ -747,7 +751,11 @@ final class UiTestSelfChecks {
         missing.add("shield in use (using " + player.getUseItem() + ")");
       }
       if (player.fishing == null) {
-        missing.add("fishing hook");
+        UUID id = player.getUUID();
+        missing.add("fishing hook (server: " + ctx.callOnServer(() -> {
+          ServerPlayer server = serverPlayer(ctx, id);
+          return "owner hook " + server.fishing + ", hooks near " + server.level().getEntitiesOfClass(FishingHook.class, server.getBoundingBox().inflate(32));
+        }) + ")");
       }
       // entity tags are server side only, the client sees an untagged pig
       if (Objects.requireNonNull(mc.level).getEntitiesOfClass(Pig.class, player.getBoundingBox().inflate(8)).isEmpty()) {
@@ -765,8 +773,10 @@ final class UiTestSelfChecks {
       if (!missing.isEmpty()) {
         throw new IllegalStateException("control: the dirty state did not land, so the reset check proves nothing: " + String.join("; ", missing));
       }
-      // left for the reset too: a held key, the body and head turned off the view, and particles of the client's own
+      // left for the reset too: a held key, the body and head turned off the view, particles of the client's own, and a stack only the client has (the
+      // server never sends a slot it believes the client already has right)
       mc.options.keyUse.setDown(true);
+      player.getInventory().setItem(GHOST_SLOT, new ItemStack(Items.DIRT));
       player.yBodyRot = player.yBodyRotO = player.getYRot() + 45;
       player.yHeadRot = player.yHeadRotO = player.getYRot() - 30;
       for (int i = 0; i < 20; i++) {

@@ -144,8 +144,10 @@ final class UiTestBaseline {
       }
       player.removeAllEffects();
       player.getInventory().clearOrCountMatchingItems(stack -> true, -1, player.inventoryMenu.getCraftSlots());
-      player.containerMenu.broadcastChanges();
-      player.inventoryMenu.slotsChanged(player.getInventory());
+      // every slot, not only the changed ones: the client can hold a stack the server never tracked as sent. Closing a menu puts its grid back with
+      // Inventory#placeItemBackInInventory, which sends the slot straight to the client, past the menu's sent-slot cache; a server clear right
+      // after it then matches that cache and is never sent (jei_tool_inventory_transfer left 2 planks in the client's hotbar slot 1)
+      player.inventoryMenu.sendAllDataToRemote();
       player.getInventory().setSelectedSlot(spawn.selectedSlot());
       if (player.gameMode() != spawn.gameMode()) {
         player.setGameMode(spawn.gameMode());
@@ -241,7 +243,7 @@ final class UiTestBaseline {
       problems.add("hotbar slot " + player.getInventory().getSelectedSlot() + ", expected " + spawn.selectedSlot());
     }
     if (!player.getInventory().isEmpty() || !player.containerMenu.getCarried().isEmpty()) {
-      problems.add("inventory not empty (main hand " + player.getMainHandItem() + ", off hand " + player.getOffhandItem() + ", carried " + player.containerMenu.getCarried() + ")");
+      problems.add("inventory not empty (slots " + inventory(player.getInventory()) + ", carried " + describe(player.containerMenu.getCarried()) + ")");
     }
     if (!player.getActiveEffects().isEmpty()) {
       problems.add("effects " + effects(player.getActiveEffects()));

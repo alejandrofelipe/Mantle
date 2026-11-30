@@ -210,6 +210,8 @@ Set-Location "C:\Users\aleja\DEV\New Tinkers\repo"; $env:JAVA_HOME = "C:\Users\a
   with `-Allow` only for the outputs the step is meant to change.
 - **Client log checks** for a uitest run: 0 `Duplicate sprite` (a texture stitched into both the blocks and the items
   atlas), 0 missing textures, no JEI broken-recipe or plugin errors. The 1.21.11 item atlas split fails silently otherwise.
+  `Invoke-Battery` runs these checks (and the `FATAL` rule of the uitest section) after every uitest step, slices included:
+  any hit makes the step red even when Gradle exited 0.
 - JEI API jars for `javap` diffs live under the scoop Gradle home (`C:\Users\aleja\scoop\apps\gradle\current\.gradle\caches`),
   not `~/.gradle`.
 
@@ -731,7 +733,8 @@ the bar or label; plus that the title shows the progress.
 
 > **Result-reading rule.** A `FATAL` `Error executing task` line in the log overrides an `"ok"` in
 > `uitest-results.json` — server-thread scenario guards log there instead of failing the recorded result,
-> so check the log even when the JSON (and so the task) looks clean.
+> so check the log even when the JSON (and so the task) looks clean. `Invoke-Battery` reads it after every uitest step and
+> turns a hit into a red step.
 
 World regeneration: delete `run/clientUiTest/saves/UITest`; the `prepareUiTestWorld` task re-extracts the
 committed `src/uitest/uitest-world.zip` automatically before `runClientUiTest` whenever the world is
@@ -766,6 +769,7 @@ menu each tick: armor set later (only the inventory menu has those slots) never 
 the block (`trimmed_armor` failed twice in a row right after `dynamic_item_icons` in the Vulkan subset `render,fluid,book,smoke`,
 M8 Phase 4: "worn HELMET lacks its trim, found air", the melter menu opened through `useBlock` left open; fixed in Phase 5). Guarded by `mantle:menu_close` (tags `suite`,
 `smoke`, `gui`): the server opens a chest menu, the scenario closes it through the context, a helmet set afterwards must reach the client.
+
 **Baseline reset between scenarios (`UiTestBaseline`, test-volume strategy phase 4).** Before every scenario (and once after the last) the suite
 puts the player back to the state it found after the world warmup, so a scenario runs the same alone, in its tag slice and in the full order:
 - **What it resets:** position, yaw and pitch of the suite spawn (logged as `uitest: baseline Spawn[…]`), with the body, head and hand sway turned
@@ -777,8 +781,8 @@ puts the player back to the state it found after the world warmup, so a scenario
   dropped items: tracked from `EntityJoinLevelEvent`, not loaded from disk, never a player) removed, and kept out if its chunk loads again later.
   Time and weather are not touched (the suite does not set them).
 - **How:** the client half runs at once; the server half (one `runOnServer` task) runs 2 ticks later, so commands the finished scenario's
-  `cleanup` sent land first; the suite then waits until the client sees the reset (typically 3 ticks, at most 60), re-applies the client-only
-  rotation fields, clears the particles and **verifies** the whole baseline, client and server player. What it could not reset fails the
+  `cleanup` sent practically always land first (a 2-tick margin, not a guarantee; the verification below catches a late one); the suite
+  then waits until the client sees the reset (typically 3 ticks, at most 60), re-applies the client-only rotation fields, clears the particles and **verifies** the whole baseline, client and server player. What it could not reset fails the
   scenario that ran before it (`fail: baseline reset after it: …`; before the first scenario, `mantle:suite_setup`). The log closes with
   `uitest: N baseline reset(s), T tick(s) in total, slowest S tick(s)`.
 - **For scenario authors:** prepare still states its own starting state (checklist below) — the reset makes a missing step deterministic, it
@@ -878,8 +882,8 @@ Tags are defined once: the shared ones as constants in Mantle's `UiTestTags`, a 
 | `station` | Tinkers | Tinkers station screens: tinker station, part builder, crafting station (layout tiers, input, JEI into them) |
 | `armor` | Tinkers | Tinkers armor: trims, armor worn by the player and other entities |
 
-`mantle:suite_setup` (and `mantle:world_upgrade` / `mantle:mod_loading` / `mantle:filter`) are results the suite records
-itself, not scenarios: they are never filtered out.
+`mantle:suite_setup` (and `mantle:world_upgrade` / `mantle:mod_loading` / `mantle:filter`, and `suite`, the suite timeout,
+recorded without a namespace) are results the suite records itself, not scenarios: they are never filtered out.
 
 **Profiles** — which slice to run when:
 
@@ -941,7 +945,7 @@ classified by its path.
 
 | Class | Paths | Tier | Proof / command |
 |---|---|---|---|
-| CROSS (checked first) | registration holders (the `Tinker*` module classes, Mantle `registration/**`), `TConstruct.java`, `TinkerClient`, `**/mixin/**`, `**/network/**`, `*.mixins.json` (at the root of `src/main/resources`), `META-INF/**` (mods.toml, access transformer), `pack.mcmeta`, the switches that keep test code inert (`GameTestHooks.isGametestEnabled()` in `TinkerGameTestRegistration#init`, `UiTestScenarios.isActive()` and its call sites in Mantle `ClientEvents`), `build.gradle`, `settings.gradle`, `gradle/**`, `gradlew*`, `lombok.config`, dependency / Minecraft / NeoForge versions in `gradle.properties` | T4 | everything |
+| CROSS (checked first) | registration holders (the `Tinker*` module classes, Mantle `registration/**`), `TConstruct.java`, `TinkerClient`, `**/mixin/**`, `**/network/**`, `*.mixins.json` (at the root of `src/main/resources`), `META-INF/**` (mods.toml, access transformer), `pack.mcmeta`, the switches that keep test code inert (`GameTestHooks.isGametestEnabled()` in `TinkerGameTestRegistration#init`, `UiTestScenarios.isActive()` and its call sites in Mantle `ClientEvents`), a GAMETEST / UITEST-FW / UITEST file whose diff adds or removes an event hook, a `static {` initializer or a guard line (`@EventBusSubscriber`, `@SubscribeEvent`, `isActive(`, `isGametestEnabled(`, `mantle.uitest`: `TinkerUiTestScenarios` is loaded in every client and inert only through `isActive()`; `Get-VerificationTier` prints a note), `build.gradle`, `settings.gradle`, `gradle/**`, `gradlew*`, `lombok.config`, dependency / Minecraft / NeoForge versions in `gradle.properties` | T4 | everything |
 | DOC | `docs/**`, `**/*.md`, `LICENSE*`, `.gitignore`, `.gitattributes`, workspace `CLAUDE.md` / `PROGRESS.md`; files neither built nor shipped (`changelog.txt`, `.github/**`, `Jenkinsfile`, formatter settings, `project_files/**`) | T0 | the path list itself |
 | TOOLING | `scripts/**`, `hotswap.ps1` (not referenced by any build script, not shipped) | T0 | the `Test-*.ps1` self-tests of the changed script folder |
 | VERSION | `gradle.properties` where only `mod_version` / `mantle_version` / `mantle_range` lines changed | T1 | `build`, then read `META-INF/neoforge.mods.toml` inside the jar: versions and ranges; `mantle_range` checked against the Mantle tag it names |
@@ -1044,14 +1048,15 @@ failing ids, the log excerpt and the PNG, then classify:
 
 1. **No full rerun.** Read `uitest-results.json`; keep the PNG and the log.
 2. **Environment first:** a client that died before the world (no `mantle:suite_setup`, run under a minute) is the locked screen
-   or GL init.
+   or GL init. Not so a `mantle:suite_setup` failed with `baseline reset after it: …`: the world loaded and the reset before the
+   first scenario could not clean up, a suite framework failure (`Invoke-Battery` reports it as such).
 3. **Rerun the failed ids only**, twice alone, then once with the scenario that ran before each of them (the suite logs
    `uitest: [n/N] <id>`). About 1.5 min per run. Failed-only recipe (the result keys are `namespace:path`; `-PuitestOnly`
    matches the path):
 
 ```powershell
 $r = Get-Content "<tinkers>\run\clientUiTest\uitest-results.json" -Raw | ConvertFrom-Json
-$ids = $r.PSObject.Properties | Where-Object { $_.Value -notmatch '^(ok$|warn:)' -and $_.Name -notmatch '^mantle:(suite_setup|world_upgrade|mod_loading|filter)$' } | ForEach-Object { ($_.Name -split ':')[-1] }
+$ids = $r.PSObject.Properties | Where-Object { $_.Value -notmatch '^(ok$|warn:)' -and $_.Name -notmatch '^(mantle:(suite_setup|world_upgrade|mod_loading|filter)|suite)$' } | ForEach-Object { ($_.Name -split ':')[-1] }
 if (-not $ids) { throw 'no failed scenario id (client died early or results missing): environment failure, see step 2; do not rerun' }
 & "<tinkers>\gradlew.bat" -p "<tinkers>" runClientUiTest "-PuitestOnly=$($ids -join ',')"
 ```

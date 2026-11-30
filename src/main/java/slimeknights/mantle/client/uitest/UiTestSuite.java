@@ -10,6 +10,7 @@ import it.unimi.dsi.fastutil.booleans.BooleanConsumer;
 import net.minecraft.client.gui.screens.BackupConfirmScreen;
 import net.minecraft.client.gui.screens.ConfirmScreen;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.tutorial.TutorialSteps;
 import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.resources.Identifier;
@@ -50,7 +51,8 @@ import java.util.function.Supplier;
 /**
  * Client-tick state machine driving registered {@link UiTestScenario}s:
  * waits for the quick-play world, applies and verifies the world setup (music muted, mob spawning off, mobs discarded
- * and blocked from joining; recorded as {@link #SETUP_RESULT}), then per scenario prepare -> open -> capture -> close,
+ * and blocked from joining; recorded as {@link #SETUP_RESULT}), then per scenario the baseline reset ({@link UiTestBaseline}) -> prepare ->
+ * open -> capture -> close (a failed scenario leaves a state dump, {@code <id>.fail.txt}, next to the PNGs), one more reset after the last,
  * finally runs the final checks ({@link UiTestScenarios#registerFinalCheck}), writes uitest-results.json and stops the client. Active only with -Dmantle.uitest=true.
  * <p>
  * Scenarios are selected by {@code mantle.uitest.only} / {@code mantle.uitest.tags} ({@link #select}); while the suite runs, OS mouse
@@ -58,7 +60,7 @@ import java.util.function.Supplier;
  * never on a captured frame.
  */
 public class UiTestSuite {
-  private enum Phase { WAIT_WORLD, SETUP, PREPARE_SETTLE, SETTLE, FINISH }
+  private enum Phase { WAIT_WORLD, SETUP, RESET, PREPARE_SETTLE, SETTLE, FINISH }
 
   /** Folder (in the game directory) holding this run's PNGs. */
   static final String SCREENSHOT_DIR = "uitest-screenshots";
@@ -115,6 +117,12 @@ public class UiTestSuite {
   private File outputDir;
   /** Server-side half of the setup check: null until the server answered, empty when fine, else the problems. */
   private volatile String serverSetupCheck;
+  /** State every scenario starts from, taken after the world setup ({@link UiTestBaseline}) */
+  private @Nullable UiTestBaseline baseline;
+  /** Id of the scenario that ended last, null before the first one */
+  private @Nullable String previousId;
+  /** Baseline resets done so far, their ticks in total, and the slowest one */
+  private int resets = 0, resetTicks = 0, slowestReset = 0;
 
   public static void init() {
     NeoForge.EVENT_BUS.addListener(new UiTestSuite()::onClientTick);
@@ -130,6 +138,7 @@ public class UiTestSuite {
     UiTestScenarios.register(new UiTestSelfChecks.MenuCloseScenario());
     UiTestScenarios.register(new UiTestSelfChecks.FocusLossScenario());
     UiTestScenarios.register(new UiTestSelfChecks.CaptureOrientationScenario());
+    UiTestScenarios.register(new UiTestSelfChecks.BaselineResetScenario());
     Mantle.logger.info("uitest: suite armed; {} scenario(s) registered so far (registry is snapshotted at world load)",
       UiTestScenarios.all().size());
   }
@@ -145,7 +154,8 @@ public class UiTestSuite {
   }
 
   private static void onEntityJoinLevel(EntityJoinLevelEvent event) {
-    if (!event.getLevel().isClientSide() && isBlockedMob(event.getEntity())) {
+    // the baseline also tracks the entities spawned during the run, and keeps out the ones a reset removed when their chunk loads again
+    if (!event.getLevel().isClientSide() && (isBlockedMob(event.getEntity()) || UiTestBaseline.onEntityJoin(event))) {
       event.setCanceled(true);
     }
   }
@@ -260,6 +270,7 @@ public class UiTestSuite {
     if (suiteTicks > SUITE_TIMEOUT_TICKS && phase != Phase.FINISH) {
       results.put("suite", suiteTimeoutResult(modifierTicks));
       if (phase == Phase.PREPARE_SETTLE || phase == Phase.SETTLE) {
+        dump(new UiTestContext(mc), current().id().getPath(), "suite timeout in phase " + phase, previousId);
         cleanupScenario(mc); // the scenario in progress never reaches endScenario
       }
       enter(Phase.FINISH);
@@ -331,7 +342,21 @@ public class UiTestSuite {
         }
         if (phaseTicks > SETUP_SETTLE_TICKS && (serverSetupCheck != null || phaseTicks >= SETUP_TIMEOUT_TICKS)) {
           recordSetupResult(mc);
+          LocalPlayer player = Objects.requireNonNull(mc.player, "uitest: no player");
+          baseline = new UiTestBaseline(UiTestBaseline.Spawn.of(player));
+          Mantle.logger.info("uitest: baseline {}; the world's player had {} (cleared by the reset), effects {}", baseline.spawn(),
+            UiTestBaseline.inventory(player.getInventory()), player.getActiveEffects().size());
           startScenario(mc);
+        }
+      }
+      case RESET -> {
+        UiTestBaseline reset = Objects.requireNonNull(baseline);
+        UiTestContext ctx = new UiTestContext(mc);
+        if (phaseTicks == UiTestBaseline.SERVER_DELAY_TICKS) {
+          reset.scheduleServer(ctx);
+        }
+        if (phaseTicks > UiTestBaseline.SERVER_DELAY_TICKS && (reset.settled(ctx) || phaseTicks >= UiTestBaseline.TIMEOUT_TICKS)) {
+          finishReset(ctx, reset);
         }
       }
       case PREPARE_SETTLE -> {
@@ -488,18 +513,71 @@ public class UiTestSuite {
     return scenarios.get(index);
   }
 
+  /**
+   * Starts the next scenario with the baseline reset ({@link UiTestBaseline}), also once after the last scenario so the state it left is
+   * checked too; with no scenario left the suite then finishes.
+   */
   private void startScenario(Minecraft mc) {
-    if (scenarios.isEmpty() || index >= scenarios.size()) {
+    boolean done = scenarios.isEmpty() || index >= scenarios.size();
+    if (baseline == null || (done && previousId == null)) {
+      enter(Phase.FINISH);
+      return;
+    }
+    if (!done) {
+      Mantle.logger.info("uitest: [{}/{}] {}", index + 1, scenarios.size(), current().id());
+      UiTestProgress.update(index, scenarios.size(), current().id().toString());
+    }
+    try {
+      baseline.begin(new UiTestContext(mc));
+    } catch (Throwable t) {
+      Mantle.logger.error("uitest: baseline reset failed to start", t);
+      UiTestBaseline.recordProblems(results, previousId, List.of("start threw " + t));
+    }
+    enter(Phase.RESET);
+  }
+
+  /** Ends the baseline reset: records what it could not reset against the scenario before it, then runs the next scenario or finishes. */
+  private void finishReset(UiTestContext ctx, UiTestBaseline reset) {
+    List<String> problems;
+    try {
+      problems = reset.finish(ctx);
+    } catch (Throwable t) {
+      Mantle.logger.error("uitest: baseline reset failed", t);
+      problems = List.of("finish threw " + t);
+    }
+    resets++;
+    resetTicks += phaseTicks;
+    slowestReset = Math.max(slowestReset, phaseTicks);
+    if (phaseTicks >= UiTestBaseline.TIMEOUT_TICKS) {
+      Mantle.logger.warn("uitest: baseline reset after {} not seen by the client within {} tick(s)", previousId, UiTestBaseline.TIMEOUT_TICKS);
+    }
+    if (!problems.isEmpty()) {
+      Mantle.logger.error("uitest: baseline reset after {} left: {}", previousId, String.join("; ", problems));
+      UiTestBaseline.recordProblems(results, previousId, problems);
+      dump(ctx, previousId == null ? "suite_setup" : Identifier.parse(previousId).getPath(), "baseline reset after it left: " + String.join("; ", problems), previousId);
+    }
+    if (index >= scenarios.size()) {
       enter(Phase.FINISH);
       return;
     }
     scenarioTicks = 0;
-    Mantle.logger.info("uitest: [{}/{}] {}", index + 1, scenarios.size(), current().id());
-    UiTestProgress.update(index, scenarios.size(), current().id().toString());
     // each scenario starts with the cursor centered, where vanilla put it when grabbing and releasing it before OS input was isolated
-    new UiTestContext(mc).centerMouse();
-    if (runGuarded(mc, "prepare", () -> current().prepare(new UiTestContext(mc)))) {
+    ctx.centerMouse();
+    if (runGuarded(ctx.mc(), "prepare", () -> current().prepare(new UiTestContext(ctx.mc())))) {
       enter(Phase.PREPARE_SETTLE);
+    }
+  }
+
+  /** Writes the state dump of a failure to {@code <path>.fail.txt} next to the PNGs and logs it as one line. */
+  private void dump(UiTestContext ctx, String path, String header, @Nullable String previous) {
+    try {
+      List<String> lines = UiTestBaseline.describe(ctx, previous);
+      Mantle.logger.error("uitest: state at {}: {}", path, String.join(" | ", lines));
+      if (outputDir != null) {
+        UiTestBaseline.writeDump(outputDir, path, header, lines);
+      }
+    } catch (Throwable t) {
+      Mantle.logger.error("uitest: could not dump the state at {}", path, t);
     }
   }
 
@@ -542,6 +620,7 @@ public class UiTestSuite {
   private void recordFailure(String stage, Throwable t) {
     Mantle.logger.error("uitest: {} failed during {}", current().id(), stage, t);
     results.put(current().id().toString(), "fail: " + stage + ": " + t);
+    dump(UiTestContext.current(), current().id().getPath(), "failed during " + stage + ": " + t, previousId);
   }
 
   /** Runs the current scenario's {@link UiTestScenario#cleanup}, the one teardown every exit path goes through. */
@@ -562,6 +641,7 @@ public class UiTestSuite {
   /** Ends the current scenario on any path (success, failed phase, timeout): cleans up, then starts the next one. */
   private void endScenario(Minecraft mc) {
     cleanupScenario(mc);
+    previousId = current().id().toString();
     index++;
     startScenario(mc);
   }
@@ -569,6 +649,7 @@ public class UiTestSuite {
   private boolean scenarioTimedOut(Minecraft mc) {
     if (scenarioTicks > SCENARIO_TIMEOUT_TICKS) {
       results.put(current().id().toString(), "fail: timeout");
+      dump(new UiTestContext(mc), current().id().getPath(), "timed out in phase " + phase, previousId);
       endScenario(mc);
       return true;
     }
@@ -763,6 +844,9 @@ public class UiTestSuite {
   }
 
   private void finish(Minecraft mc) {
+    if (resets > 0) {
+      Mantle.logger.info("uitest: {} baseline reset(s), {} tick(s) in total, slowest {} tick(s)", resets, resetTicks, slowestReset);
+    }
     runFinalChecks(results, UiTestScenarios.finalChecks());
     try {
       File resultFile = new File(mc.gameDirectory, "uitest-results.json");

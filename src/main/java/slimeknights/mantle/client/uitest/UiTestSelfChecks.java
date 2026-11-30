@@ -1,22 +1,34 @@
 package slimeknights.mantle.client.uitest;
 
 import com.mojang.blaze3d.platform.NativeImage;
+import net.minecraft.client.CameraType;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.PauseScreen;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.client.input.CharacterEvent;
 import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.SimpleContainer;
 import net.minecraft.world.SimpleMenuProvider;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.effect.MobEffects;
+import net.minecraft.world.entity.EntitySpawnReason;
+import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.animal.pig.Pig;
+import net.minecraft.world.entity.projectile.FishingHook;
 import net.minecraft.world.inventory.ChestMenu;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.level.GameType;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.common.NeoForge;
@@ -647,6 +659,123 @@ final class UiTestSelfChecks {
     public void cleanup(UiTestContext ctx) {
       ctx.setScreen(null);
     }
+  }
+
+  /**
+   * The suite's baseline reset ({@link UiTestBaseline}) leaves the next scenario a clean start whatever the scenario before it left. This scenario
+   * dirties the state the known flaky scenarios inherited, checks it landed (control) and leaves it behind, with no cleanup: survival mode, a
+   * shield held and used in another hotbar slot, a fishing rod in the off hand with its hook out, an effect with particles, fire, a pig next to the
+   * player, the player moved and turned, a chest menu open on the server, the camera in third person, the HUD hidden; after the capture also the
+   * use key held, the body and head turned off the view, and extra particles. The reset that follows verifies the baseline and records what it
+   * could not reset as a failure of this scenario, so without the reset this scenario is red, also when it runs last or alone.
+   */
+  static final class BaselineResetScenario implements UiTestScenario {
+    private static final int DIRTY_SLOT = 3;
+
+    @Override
+    public Identifier id() {
+      return Mantle.getResource("baseline_reset");
+    }
+
+    @Override
+    public Set<String> tags() {
+      return Set.of(UiTestTags.SUITE, UiTestTags.SMOKE, UiTestTags.WORLD);
+    }
+
+    @Override
+    public void prepare(UiTestContext ctx) {
+      ctx.setScreen(null);
+      UUID id = ctx.player().getUUID();
+      ctx.runOnServer(() -> {
+        ServerPlayer player = serverPlayer(ctx, id);
+        ServerLevel level = player.level();
+        player.setGameMode(GameType.SURVIVAL);
+        player.getInventory().setItem(DIRTY_SLOT, new ItemStack(Items.SHIELD));
+        player.getInventory().setSelectedSlot(DIRTY_SLOT);
+        player.setItemSlot(EquipmentSlot.OFFHAND, new ItemStack(Items.FISHING_ROD));
+        player.teleportTo(level, player.getX() + 2, player.getY(), player.getZ() + 2, Set.of(), player.getYRot() + 90, 30, true);
+        player.addEffect(new MobEffectInstance(MobEffects.SPEED, 6000, 0, false, true, true));
+        player.setRemainingFireTicks(200);
+        // the hook stays out while the player holds a rod in either hand (FishingHook#shouldStopFishing)
+        level.addFreshEntity(new FishingHook(player, level, 0, 0));
+        Pig pig = Objects.requireNonNull(EntityTypes.PIG.create(level, EntitySpawnReason.COMMAND), "uitest: no pig");
+        pig.addTag(UiTestSuite.ALLOW_MOB_TAG);
+        pig.setNoAi(true);
+        pig.setPos(player.getX(), player.getY(), player.getZ() + 3);
+        level.addFreshEntity(pig);
+      });
+      ctx.player().getInventory().setSelectedSlot(DIRTY_SLOT);
+      ctx.mc().options.setCameraType(CameraType.THIRD_PERSON_BACK);
+      ctx.setHudHidden(true);
+    }
+
+    @Override
+    public int prepareSettleTicks() {
+      return 20;
+    }
+
+    @Override
+    public void open(UiTestContext ctx) {
+      UUID id = ctx.player().getUUID();
+      // the server starts the use (the client follows its flags, LocalPlayer#onSyncedDataUpdated) and opens the menu over it: with a screen open the client
+      // runs no key binds, so the use goes on
+      ctx.runOnServer(() -> {
+        ServerPlayer player = serverPlayer(ctx, id);
+        player.startUsingItem(InteractionHand.MAIN_HAND);
+        player.openMenu(new SimpleMenuProvider(
+          (containerId, inventory, menuPlayer) -> ChestMenu.threeRows(containerId, inventory, new SimpleContainer(27)), Component.literal("uitest baseline_reset")));
+      });
+    }
+
+    @Override
+    public int settleTicks() {
+      return 10;
+    }
+
+    @Override
+    public void close(UiTestContext ctx) {
+      Minecraft mc = ctx.mc();
+      LocalPlayer player = ctx.player();
+      List<String> missing = new ArrayList<>();
+      if (!(ctx.screen() instanceof AbstractContainerScreen<?>) || !(player.containerMenu instanceof ChestMenu)) {
+        missing.add("chest menu (screen " + ctx.screen() + ", menu " + player.containerMenu + ")");
+      }
+      if (!player.hasEffect(MobEffects.SPEED)) {
+        missing.add("speed effect");
+      }
+      if (!player.isUsingItem() || !player.getUseItem().is(Items.SHIELD)) {
+        missing.add("shield in use (using " + player.getUseItem() + ")");
+      }
+      if (player.fishing == null) {
+        missing.add("fishing hook");
+      }
+      // entity tags are server side only, the client sees an untagged pig
+      if (Objects.requireNonNull(mc.level).getEntitiesOfClass(Pig.class, player.getBoundingBox().inflate(8)).isEmpty()) {
+        missing.add("pig near the player");
+      }
+      if (!player.isOnFire()) {
+        missing.add("fire");
+      }
+      if (player.gameMode() != GameType.SURVIVAL || player.getInventory().getSelectedSlot() != DIRTY_SLOT) {
+        missing.add("survival mode and hotbar slot " + DIRTY_SLOT + " (" + player.gameMode() + ", slot " + player.getInventory().getSelectedSlot() + ")");
+      }
+      if (mc.options.getCameraType() != CameraType.THIRD_PERSON_BACK || !mc.gui.hud.isHidden()) {
+        missing.add("third person camera and hidden HUD");
+      }
+      if (!missing.isEmpty()) {
+        throw new IllegalStateException("control: the dirty state did not land, so the reset check proves nothing: " + String.join("; ", missing));
+      }
+      // left for the reset too: a held key, the body and head turned off the view, and particles of the client's own
+      mc.options.keyUse.setDown(true);
+      player.yBodyRot = player.yBodyRotO = player.getYRot() + 45;
+      player.yHeadRot = player.yHeadRotO = player.getYRot() - 30;
+      for (int i = 0; i < 20; i++) {
+        mc.level.addParticle(ParticleTypes.FLAME, player.getX() + (i % 5) * 0.2, player.getEyeY(), player.getZ() + 1, 0, 0, 0);
+      }
+      Mantle.logger.info("uitest: {} leaves the state dirty for the baseline reset: {}", id(), String.join(" | ", UiTestBaseline.describe(ctx, null)));
+    }
+
+    // no cleanup on purpose: the suite's baseline reset has to clear all of it
   }
 
   /** Screen for {@link CaptureOrientationScenario}: four colored quadrants and a frame counter marker in the middle */

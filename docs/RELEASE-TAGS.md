@@ -19,7 +19,10 @@ same. The template was codified on M7 from the M5/M6 tags.
 - **Line 1 is the title**, then a blank line. After that, each section is **one paragraph on one line**, labelled as
   below, with a blank line between sections. A patch release may use `- ` bullets, one per fix.
 - **Every fact comes from the plan, the migration guide or the release-state battery.** Counts are the ones from the
-  battery run on the release commit, not from an earlier phase.
+  certification battery: run on the release commit, or on an ancestor of it when every later commit is docs, tests, a
+  version bump or datagen with identical output; then the message names both commits ("certified at <sha>; <sha>..<head>:
+  test-only + docs"). Not from an earlier phase. A scenario that passed only on a targeted rerun is named with a pointer to
+  the flake ledger (`tinkers/docs/uitest-flakes.md`).
 - Group API changes by area (Recipes/loot, Rendering/models, GUI, Data/components, uitest, Tooling). Name the members,
   as the downstream table does.
 - "Fixed during the port" lists only user-visible bugs that also existed in the previous release (say since when), so a
@@ -68,6 +71,7 @@ For a backport hotfix series (the same fix on several release lines), each tag n
 ## Checklist before tagging
 
 1. The release commit is on the release branch and pushed; the tree is clean.
-2. The battery on that commit is green, and its counts are in the message.
+2. The certification covers that commit ([COMMANDS.md](COMMANDS.md) "Verification tiers", carry-forward rule), and its
+   counts are in the message.
 3. The release jars (built with `ARTIFACT_VERSION`, each repo separately; see [COMMANDS.md](COMMANDS.md)) carry no `.DEV`.
 4. The message follows this template. Check it with `git tag -n100 <name>` before pushing.

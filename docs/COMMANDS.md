@@ -766,6 +766,27 @@ menu each tick: armor set later (only the inventory menu has those slots) never 
 the block (`trimmed_armor` failed after the station scenarios in tag subsets, M8 Phase 5). Guarded by `mantle:menu_close` (tags `suite`,
 `smoke`, `gui`): the server opens a chest menu, the scenario closes it through the context, a helmet set afterwards must reach the client.
 
+**Deterministic-setup checklist (author and reviewer).** A scenario states its whole starting state instead of inheriting it:
+- **State the whole starting state**: game mode, position, yaw and pitch **and** body/head rotation (`yBodyRot`, `yHeadRot` and
+  their previous-tick fields), selected hotbar slot, inventory (`UiTestContext#clearInventory()`), no effects, no open menu
+  (`setScreen(null)`), cursor parked.
+- **No side effects from the props:** materials and modifiers with traits that add effects, particles or sounds (iron ->
+  `magnetic`) are not used unless they are the subject.
+- **Passes alone and after any neighbour.** Server work goes through `runOnServer`; nothing depends on a command sent earlier.
+- **Wait for a condition, not for ticks**, when the state is observable (item in hand, menu open, use ticks >= n), with a
+  timeout that names what it waited for.
+- **Pixel asserts:** a positive and a negative control in the same frame; the limit at the midpoint of the measured red and
+  green values, both recorded; regions calibrated on at least three runs (alone, slice, full); no translucent background behind
+  the measured region, or mask it.
+- **A failure message that diagnoses in one run:** measured value, limit, and the surrounding state (effects, particle count,
+  nearby entities, rotations, open menu).
+- **A stated cause about vanilla behaviour cites the decompiled method or a discriminating measurement.**
+
+**Admission of a new scenario.** Before it joins the suite: green **alone twice**, green **inside its tag slice twice**
+(`-PuitestTags=<its tags>`; the 3.18.2 scenarios were green in their slice, one was red in the full order and one was red
+alone), the **mutation proof** recorded with both measured values, and the checklist above. A flaky scenario is recorded in
+[`tinkers/docs/uitest-flakes.md`](../../tinkers/docs/uitest-flakes.md).
+
 ### Focused testing — run only the changed domain
 
 When a change touched one area, run just its slice instead of the whole battery.
@@ -828,7 +849,8 @@ itself, not scenarios: they are never filtered out.
 | Iterating on a fix | the area's tags, e.g. `-PuitestTags=station` or `"-PuitestTags=fluid,render"`; add `-PuitestOnly` to narrow further |
 | Datagen phase of a milestone | `-PuitestTags=smoke` |
 | Compat phase | `"-PuitestTags=jei,compat"` |
-| Runtime phase, phase gates, release | everything (no filter) |
+| Patch work, review hand-off | the tier of the diff ([Verification tiers](#verification-tiers)), never above T3 |
+| End of a milestone's runtime phase; release certification (T4) | everything (no filter) |
 
 > A tag subset changes which scenario runs before which. A scenario that only passes after a particular neighbour has a
 > hidden ordering dependency — fix the scenario rather than the profile.
@@ -836,6 +858,170 @@ itself, not scenarios: they are never filtered out.
 **gametest** — 1.21.5: `-PgametestOnly=<selector>` forwards to the gametest launcher's `--tests` (wildcards
 allowed), e.g. `runGameTestServer -PgametestOnly=tconstruct:smeltery_*`; unset = all 162 tests (161 Tinkers +
 `minecraft:always_pass`).
+
+---
+
+## Verification tiers
+
+Verification is **sized to the diff**. The full battery (build + unit + full `runGameTestServer` + full `runClientUiTest`) is a
+**certification (T4)**: it runs once per released line, on the release-candidate head, after the reviews and the version bump,
+not after every change. Rationale and measurements:
+[`2026-11-30-test-volume-and-resolution-strategy.md`](../../tinkers/docs/superpowers/plans/2026-11-30-test-volume-and-resolution-strategy.md).
+
+> **Tooling status.** `Get-VerificationTier` (path classifier) and `Invoke-Battery` (tier runner and certification record)
+> are **planned (phase 2 of that strategy) and do not exist yet**. Do not call them. Until they are built, classify the changed
+> paths by hand with the class table below (`git diff --name-only A..B`) and run the commands of the resulting tier.
+
+### The tiers
+
+| Tier | Runs | Typical cost (26.2) |
+|---|---|---|
+| **T0** | nothing | 0 |
+| **T1** | `build` (compiles everything, runs the unit suite) | 3–4 min |
+| **T2** | `build` + the changed/added tests + the proof of its class (table below) | 4–8 min |
+| **T3** | `build` + full `runGameTestServer` + the uitest slice of the touched area + `smoke` | 8–10 min |
+| **T4 — certification** | `build` + full gametest + full uitest on OpenGL (+ the Vulkan slice on 26.2+ when render code changed since the last certified tag) + datagen golden diff clean + jar metadata check + PNG sample review | 13–20 min |
+
+`runGameTestServer` is always run whole: it takes 1–2.5 min, a filter saves nothing worth a rule. The uitest is the suite to slice.
+
+### Change class -> tier
+
+First matching row wins per file; a commit range takes the **highest** tier of its files and the union of the commands.
+
+| Class | Paths | Tier | Proof / command |
+|---|---|---|---|
+| DOC | `docs/**`, `**/*.md`, `LICENSE*`, `.gitignore`, `.gitattributes`, workspace `CLAUDE.md` / `PROGRESS.md` | T0 | the path list itself |
+| VERSION | `gradle.properties` where only `mod_version` / `mantle_version` / `mantle_range` lines changed | T1 | `build`, then read `META-INF/neoforge.mods.toml` inside the jar: versions and ranges; `mantle_range` checked against the Mantle tag it names |
+| UNIT | `src/test/**` | T1 | `build` (+ mutation proof for a new guard) |
+| GAMETEST | `src/main/java/**/gametest/**`, `src/gametest/**`, generated `structure/gametest/**` | T2 | `build` + full gametest |
+| UITEST | Tinkers `src/main/java/**/client/uitest/**`, `src/uitest/**` | T2 | `build` + the changed scenarios **alone** and **inside their tag slice** (order matters), green twice; mutation proof for a new assert |
+| UITEST-FW | Mantle `src/main/java/slimeknights/mantle/client/uitest/**` | T2 now | `build` + `"-PuitestTags=suite,smoke"`; the next T4 covers the rest |
+| DATAGEN | provider classes (`*Provider.java`, `*Generator.java` under a `data` package; `**/datagen/**`) — a hand-kept allow-list, because `data` packages also hold runtime code (Mantle's `slimeknights.mantle.data` is entirely runtime) | T2 | `runData` + `runServerData` + `Test-GeneratedUnchanged.ps1`. **Output byte-identical => done (T1).** Otherwise the changed generated paths decide (next two rows) |
+| GEN-CLIENT | `src/generated/resources/assets/**`, `src/main/resources/assets/**` | T2/T3 | `build` + uitest `render` slice + the scenarios of the feature |
+| GEN-SERVER | `src/generated/resources/data/**`, `src/main/resources/data/**` | T2/T3 | `build` + full gametest (+ `jei` slice when recipes changed) |
+| RUNTIME | any other `src/main/java/**` | T3 | area slice from the map below |
+| CROSS | registration holders, `TConstruct.java`, `TinkerClient`, mixins, network, `META-INF/**` (mods.toml, access transformer, mixin configs), `build.gradle`, dependency / Minecraft / NeoForge versions in `gradle.properties` | T4 | everything |
+| UNKNOWN | anything else | T4 | safe fallback, as in test impact analysis |
+
+Area map for RUNTIME (uitest tags as defined in `UiTestTags` / `TinkerUiTestScenarios`; **initial and unverified — check it
+against the scenario inventory when the classifier is built**):
+
+| Touched | uitest slice |
+|---|---|
+| `smeltery/**`, `fluids/**`, Mantle `fluid/**`, `transfer/**` | `fluid` |
+| `tables/**`, station screens | `station` |
+| `plugin/jei/**` | `jei` |
+| other `plugin/**` | `compat` |
+| `tools/**`, `library/tools/**`, `library/modifiers/**`, item models | `render,armor` + the id tokens of the feature (e.g. `use_model_,_pose,zoom_,scope_`) |
+| `client/**`, `library/client/**`, Mantle `client/**` (not `book`, not `uitest`) | `render,gui` |
+| Mantle `client/book/**` | `book` |
+| `world/**`, `gadgets/**`, `shared/**`, `common/**` | `smoke` (their logic is guarded by gametests) |
+
+Every slice also includes `smoke`.
+
+### When each tier runs
+
+| Moment | Tier |
+|---|---|
+| Iterating on a fix (red first -> green -> mutation) | the narrowest test only (`--tests`, `-PuitestOnly`, one gametest) |
+| A commit ("green step") | the tier of that commit's diff, never above T3 |
+| Handing a range to review | the tier of the range, never above T3. Reviews are read-only and do not need a battery behind them |
+| Milestone phase gate | compile phases T1; datagen phase T2 (`smoke`); **runtime phase: one full uitest at the end of the phase**; compat phase `"-PuitestTags=jei,compat"` |
+| Release candidate (all reviews done, bump committed, scope frozen) | **T4, once per released line** |
+| After a T4 | the carry-forward rule |
+
+**Carry-forward rule.** A green T4 at commit `C` remains the certification of head `H` when the classes of `C..H` are only DOC,
+VERSION, UNIT, GAMETEST, UITEST, or DATAGEN with byte-identical output. Run only what those classes ask for, and record both
+commits in the tag message ("certified at `C`; `C..H`: test-only + docs"). Anything else in `C..H` => a new T4 — which is the
+reason to do the reviews first.
+
+Caveat: gametest and uitest classes live in `src/main` and ship in the jar (inert unless `-Dmantle.uitest` / the gametest
+server enables them), so the jar's bytes do change with a test-only commit; what carries forward is the certification of
+*behaviour*, and `build` proves the jar still assembles.
+
+**Backport lines.** A line that is released gets exactly one T4, at its release head; before it, only `build` + gametest + the
+change's own guards (plus the datagen golden diff when the change regenerates data). A line that receives commits but is not
+released in the same pass gets no T4 until its release.
+
+## Review findings
+
+The reviewer labels each finding with severity, **ship impact** (does fixing it change what a player, a server or an addon
+gets?) and the tier needed to verify the fix. A finding is fixed **before the tag** when it is any of:
+
+1. a blocker or important finding (crash, data loss, save or network incompatibility, wrong gameplay);
+2. a behaviour change against the previous release that the patch did not intend, for players **or addons**;
+3. the guard of a shipped fix does not prove the fix (passes with the fix removed, or no positive control);
+4. a false statement in something that ships with the tag: the tag message, release notes, the migration guide's "fixed in".
+
+Everything else (stronger asserts on a guard that already goes red without the fix, scenario robustness, calibration, comments,
+performance nits, refactors) goes to a **"Deferred findings"** list in the plan, picked up by the next patch or the next
+milestone's Phase 0.5. A flaky scenario is handled by [Red runs](#red-runs), not by that list.
+
+- Findings are fixed **in one batch per review**, not one round per finding.
+- A delta review verifies the fixes and what they could have broken. New non-blocking observations go to "Deferred findings";
+  they do not open a round.
+- At most two review passes per release (review + delta). A third needs a blocker.
+- A small patch (one theme, about ten commits or fewer) gets **one** review of the whole candidate (Fable, as the release
+  review) plus a read-only delta of the fixes. Larger work keeps a review after each fix round and the Fable review at the end.
+  Reviews come before the T4.
+
+## Red runs
+
+A red result stops the queue: no further run is started to "see if it passes". Capture the head commit, the command, the
+failing ids, the log excerpt and the PNG, then classify:
+
+| Class | Signs | First experiment |
+|---|---|---|
+| Environment | client or server died before the suite started; `atio6axx`; missing assets; a stale NeoGradle cache path | the troubleshooting table below; fix the environment, do not count it as a test result, do not retry in a loop |
+| Test defect | passes alone / fails in order; value near its limit; red on an unrelated diff | the failed-only rerun below |
+| Product regression | red after a diff that touches the area; the guard was green at the previous tag | narrowest reproduction, then the diff |
+| Pre-existing product bug | the same guard is red on the previous tag or line | record it; it is a new item, not part of this round, unless it blocks the guard |
+| Line-specific | red on one line only | compare the decompiled sources of the two versions for the API in the stack or frame |
+
+**Red uitest run, in order:**
+
+1. **No full rerun.** Read `uitest-results.json`; keep the PNG and the log.
+2. **Environment first:** a client that died before the world (no `mantle:suite_setup`, run under a minute) is the locked screen
+   or GL init.
+3. **Rerun the failed ids only**, twice alone, then once with the scenario that ran before each of them (the suite logs
+   `uitest: [n/N] <id>`). About 1.5 min per run. Failed-only recipe (the result keys are `namespace:path`; `-PuitestOnly`
+   matches the path):
+
+```powershell
+$r = Get-Content "<tinkers>\run\clientUiTest\uitest-results.json" -Raw | ConvertFrom-Json
+$ids = $r.PSObject.Properties | Where-Object { $_.Value -notmatch '^(ok$|warn:)' } | ForEach-Object { ($_.Name -split ':')[-1] }
+& "<tinkers>\gradlew.bat" -p "<tinkers>" runClientUiTest "-PuitestOnly=$($ids -join ',')"
+```
+
+With the predecessor: `runClientUiTest "-PuitestOnly=<prev>,<failed>"`.
+
+| Alone | With its predecessor | Class | Next step |
+|---|---|---|---|
+| red | — | deterministic | product bug or wrong test: narrowest reproduction, root cause before fix |
+| green | red | order-dependent (isolation) | fix the leak at its source (suite baseline or the leaking scenario); a test-only diff |
+| green x2 | green | intermittent | flake-ledger entry; decide by the certification rule below |
+
+**Certification with a flake.** A T4 whose only red results are scenarios that then pass alone twice and with their predecessor
+is **green with a flake note** when: at most 2 scenarios are involved, none of them is the only guard of a fix shipping in this
+release, and each gets an entry in [`tinkers/docs/uitest-flakes.md`](../../tinkers/docs/uitest-flakes.md). More than 2 =>
+systemic => stop and investigate. The tag message says so ("103/103; `<id>` passed on targeted rerun, see the flake ledger").
+
+**Ledger and quarantine.** The ledger records id, first seen (date, line, run), symptom with the measured values, hypothesis and
+status. A scenario seen flaky twice without a fix is **quarantined**: it keeps running but its failure is recorded as
+`warn: flaky: …` (the suite and the Gradle task already treat `warn:` results as non-failing). Limits: at most 3 scenarios in
+quarantine, none for longer than one patch or one milestone, and never the only guard of a shipped fix. A quarantined scenario
+does not count as coverage in `boundary-contracts.md` until it is back.
+
+**Root cause before fix.** Before changing code, write one statement in the plan or the report: what happens, because of what,
+shown by which evidence, and which alternative was ruled out by which observation. A claim about vanilla or NeoForge behaviour
+cites the decompiled class and method; a claim about timing or state cites a measurement that separates the hypotheses. When the
+diff does not show the cause in about 15 minutes, use `git bisect run` with a script that maps the narrow test's result to
+0 / 1 / 125 (125 when the commit does not build).
+
+**Escalation counts hypotheses, not runs.** `nt-runner`: the failed-only reruns above, then report and stop. `nt-porter`: after
+two refuted hypotheses, or three narrow runs that added no information, stop and write the state down; the next step is
+`nt-architect`. Anything found on the way that is not needed to make the current guard green is listed for the user, not fixed
+in the round.
 
 ---
 
@@ -851,7 +1037,7 @@ allowed), e.g. `runGameTestServer -PgametestOnly=tconstruct:smeltery_*`; unset =
 | Command "hangs" for minutes | Cold start + decompile/download (daemon disabled) | **Not a hang** — background it; don't retry |
 | `dotnet`/script "not found" in Bash | Scoop PATH unreliable in Bash | Use the **PowerShell** tool |
 | `cd: permission denied` prompt | `cd` in a compound Bash command | Use the absolute `GW` form with `-p`, or `Set-Location` in PowerShell |
-| uitest client dies in `glfwCreateWindow` / `atio6axx.dll` before the menu | Windows session locked (no usable display for GL) | Unlock the screen and rerun once — not a flake to retry in a loop |
+| uitest client dies in `glfwCreateWindow` / `atio6axx.dll` before the menu | Windows session locked (no usable display for GL) | Unlock the screen and rerun once — not a flake to retry in a loop. One failure is enough to diagnose; six retries on 2026-11-18 changed nothing. See [Red runs](#red-runs) |
 | A blocking error dialog at start on Vulkan (`glfwCreateWindowSurface` failed) | NeoForge 26.2.0.95 takes over FML's early loading window (an OpenGL context) whatever the backend | `earlyWindowControl = false` in the run dir's `config/fml.toml` (every `runClientUiTest` run sets it) |
 | `Failed to open pack …\assets\objects\<hash>`, `Missing sound for event` or untranslated keys in a dev run | The shared NeoGradle asset cache (`caches/minecraft/assets`) misses objects of the index (26.2: 37 of index 32, refilled 2026-11-29) | `GW neoFormJoined26.2-2DownloadAssets --rerun "-Pnet.neoforged.gradle.caching.enabled=false"` (from `repo`; without the property NeoGradle's own execution cache skips the download and the task reports UP-TO-DATE) |
 | `:neoFormTransformSource` fails with `NoSuchFileException` on a `…\.gradle\…client-extra.jar` of another (deleted) worktree, in a new worktree | NeoGradle's shared execution cache entry `%GRADLE_USER_HOME%\caches\ng_execute\<hash>\libraries.txt` (here `C:\Users\aleja\scoop\apps\gradle\current\.gradle\caches\ng_execute`) keeps the absolute library paths of the worktree that first filled it, and the new worktree reuses it (found in the 1.21.1 backport) | Do **not** delete the entry: NeoGradle 7.1.38 then fails with an NPE in `ListLibraries`. Rewrite the stale worktree path inside that `libraries.txt` to the new worktree's, and delete the worktree's own `build\neoForm\neoFormJoined<version>\steps\listLibraries\libraries.txt` so it regenerates |

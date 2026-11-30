@@ -1,8 +1,9 @@
 # Build & Run Commands — Mantle / TinkersConstruct (MC 26.2 / NeoForge 26.2.0.95)
 
-> **Current target: MC 26.2 / NeoForge 26.2.0.95** (branch `26.2` in both repos, the M8 release: Mantle `1.19` / Tinkers `3.18.0`;
+> **Current target: MC 26.2 / NeoForge 26.2.0.95** (branch `26.2` in both repos, the M8 release `1.19` / `3.18.0` plus the post-M8 patch: **Mantle `1.19.1` / Tinkers `3.18.1`**, tags `v26.2-1.19.1` / `v26.2-3.18.1`;
 > **every Gradle command there needs Java 25** — see the [26.2 notes](#262-notes-m8)). The previous release is MC 26.1.2 / NeoForge
-> 26.1.2.130 (branch `26.1.2`, the M7 release: Mantle `1.18` / Tinkers `3.17.0`; [26.1.2 notes](#2612-notes-m7)).
+> 26.1.2.130 (branch `26.1.2`, the M7 release `1.18` / `3.17.0` plus the patch Mantle `1.18.1` / Tinkers `3.17.1`; [26.1.2 notes](#2612-notes-m7)).
+> The 1.21.1 line carries the patch as Mantle `1.12.2` / Tinkers `3.11.6` (extra hearts fix + slime hitbox only).
 > Released lines: `26.1.2` = the 26.1.2 release, `1.21.11` = the 1.21.11 release, `1.21.10` = the 1.21.10 release, `1.21.8` = the 1.21.8 release,
 > `1.21.5` = the 1.21.5 release, `1.21.3` = the 1.21.4 release, `1.21.1` = the 1.21.1 release (all Java 21).
 > The 1.21.1 notes below still apply except where the [1.21.4 notes](#1214-notes-m1), [1.21.8 notes](#1218-notes-m4),
@@ -261,7 +262,8 @@ Set-Location "C:\Users\aleja\DEV\New Tinkers\repo"; $env:JAVA_HOME = "C:\Users\a
 - **Pins:** MC `26.2` (`[26.2,26.3)`), NeoForge `26.2.0.95`, **Java 25**, Gradle `9.2.1` + NeoGradle `7.1.39` + foojay `1.0.0`
   unchanged (official `MDK-26.2-NeoGradle`), Lombok `1.18.42`, JEI `30.48.0.244` (needs `mezz_config` `0.6.6`; the 26.2 line is
   frozen), Crafting Tweaks `26.2.0.4`, Balm `26.2.0.9` (→ kuma-api `26.2.0.1`, **no `kuma_version` pin any more**), JSON Things
-  `0.19.0`. Released as Mantle `1.19` / Tinkers `3.18.0` (`mod_version` / `mantle_version` / `mantle_range` bumped in the Phase 7 release commits).
+  `0.19.0`. Released as Mantle `1.19` / Tinkers `3.18.0` (`mod_version` / `mantle_version` / `mantle_range` bumped in the Phase 7 release commits),
+  then patched as Mantle `1.19.1` / Tinkers `3.18.1` (2026-11-29; Tinkers requires Mantle 1.19, 1.19.1 recommended).
 - **NeoForm `26.2-2`** (cold setup + `compileJava` ≈ 8 min). The tree for reading and for the rename tools:
   `repo\build\neoForm\neoFormJoined26.2-2\raw.jar` (classes) and
   `repo\build\neoForm\neoFormJoined26.2-2\steps\transformSource\transformed\` (decompiled sources with NeoForge's patches); the

@@ -62,7 +62,7 @@ Patch release.
 
 [Adds <tests that guard the fixes>.]
 
-Battery: build + <n> unit + <n> gametest[ + <n>/<n> uitest]. Requires Mantle <ver>[ (<ver> recommended)].
+Battery (certified at <sha>[; <sha>..<head>: <classes>]): build + <n> unit + <n> gametest + <n>/<n> uitest[; <id> passed on targeted rerun, see the flake ledger]. Requires Mantle <ver>[ (<ver> recommended)].
 ```
 
 For Mantle patches, the last line is `Validated through TinkersConstruct <ver>: build + <n> unit + <n> gametest.`

@@ -763,7 +763,8 @@ are scheduled, so a clear going through a command would land after the give and 
 **Closing a container screen:** `UiTestContext#setScreen(null)` closes an open container menu on the server too (like Escape,
 `LocalPlayer#closeContainer`). Closing only the client screen left a block menu open on the server, which syncs only the player's open
 menu each tick: armor set later (only the inventory menu has those slots) never reached the client while the player stayed in range of
-the block (`trimmed_armor` failed after the station scenarios in tag subsets, M8 Phase 5). Guarded by `mantle:menu_close` (tags `suite`,
+the block (`trimmed_armor` failed twice in a row right after `dynamic_item_icons` in the Vulkan subset `render,fluid,book,smoke`,
+M8 Phase 4: "worn HELMET lacks its trim, found air", the melter menu opened through `useBlock` left open; fixed in Phase 5). Guarded by `mantle:menu_close` (tags `suite`,
 `smoke`, `gui`): the server opens a chest menu, the scenario closes it through the context, a helmet set afterwards must reach the client.
 
 **Deterministic-setup checklist (author and reviewer).** A scenario states its whole starting state instead of inheriting it:
@@ -868,9 +869,19 @@ Verification is **sized to the diff**. The full battery (build + unit + full `ru
 not after every change. Rationale and measurements:
 [`2026-11-30-test-volume-and-resolution-strategy.md`](../../tinkers/docs/superpowers/plans/2026-11-30-test-volume-and-resolution-strategy.md).
 
-> **Tooling status.** `Get-VerificationTier` (path classifier) and `Invoke-Battery` (tier runner and certification record)
-> are **planned (phase 2 of that strategy) and do not exist yet**. Do not call them. Until they are built, classify the changed
-> paths by hand with the class table below (`git diff --name-only A..B`) and run the commands of the resulting tier.
+> **Tooling.** Three scripts under `scripts/` implement this section (details in each folder's README):
+> ```powershell
+> # classes, tier, uitest slice, carry-forward verdict and the exact commands of a range (exit code = tier; one commit C = C^..C)
+> pwsh -NoProfile -File "C:\Users\aleja\DEV\New Tinkers\repo\scripts\verify-tier\Get-VerificationTier.ps1" -Repo "<checkout>" -Range <A..B> [-DatagenIdentical]
+> # run a tier: pre-flight, Gradle steps in order, stop at the first failure, failed-only commands, sweep, build\battery\<sha>.json
+> pwsh -NoProfile -File "C:\Users\aleja\DEV\New Tinkers\repo\scripts\battery\Invoke-Battery.ps1" -Repo "<checkout>" -Tier <0-4> [-Tags a,b] [-Only id,...] [-GameTest] [-Datagen] [-Vulkan] [-DryRun]
+> # pick commits onto release-line worktrees (R5): class per commit, stop at the first conflict, tier per line
+> pwsh -NoProfile -File "C:\Users\aleja\DEV\New Tinkers\repo\scripts\backport\Invoke-Backport.ps1" -Source "<checkout>" -Commits <shas|A..B> -Lines <line,...> [-DryRun] [-AbortOnConflict]
+> ```
+> The rules (class patterns, DATAGEN allow-list, area map) live in `scripts/verify-tier/tier-rules.psd1`; keep it, the tables
+> below and the strategy's §5.2 in step. `Invoke-Battery` refuses to start while a process of the same checkout pair is alive or,
+> before a uitest step, while the session looks locked (input desktop not `Default` or `LogonUI.exe` running; verified only in
+> the unlocked state on this machine, see `scripts/battery/README.md`).
 
 ### The tiers
 
@@ -886,25 +897,30 @@ not after every change. Rationale and measurements:
 
 ### Change class -> tier
 
-First matching row wins per file; a commit range takes the **highest** tier of its files and the union of the commands.
+CROSS is checked first (a file matching CROSS is CROSS), then the first matching row wins per file; a commit range takes the
+**highest** tier of its files and the union of the commands. There is no "comments" class: a comment-only `.java` edit is
+classified by its path.
 
 | Class | Paths | Tier | Proof / command |
 |---|---|---|---|
-| DOC | `docs/**`, `**/*.md`, `LICENSE*`, `.gitignore`, `.gitattributes`, workspace `CLAUDE.md` / `PROGRESS.md` | T0 | the path list itself |
+| CROSS (checked first) | registration holders (the `Tinker*` module classes, Mantle `registration/**`), `TConstruct.java`, `TinkerClient`, `**/mixin/**`, `**/network/**`, `*.mixins.json` (at the root of `src/main/resources`), `META-INF/**` (mods.toml, access transformer), `pack.mcmeta`, the switches that keep test code inert (`GameTestHooks.isGametestEnabled()` in `TinkerGameTestRegistration#init`, `UiTestScenarios.isActive()` and its call sites in Mantle `ClientEvents`), `build.gradle`, `settings.gradle`, `gradle/**`, `gradlew*`, `lombok.config`, dependency / Minecraft / NeoForge versions in `gradle.properties` | T4 | everything |
+| DOC | `docs/**`, `**/*.md`, `LICENSE*`, `.gitignore`, `.gitattributes`, workspace `CLAUDE.md` / `PROGRESS.md`; files neither built nor shipped (`changelog.txt`, `.github/**`, `Jenkinsfile`, formatter settings, `project_files/**`) | T0 | the path list itself |
+| TOOLING | `scripts/**`, `hotswap.ps1` (not referenced by any build script, not shipped) | T0 | the `Test-*.ps1` self-tests of the changed script folder |
 | VERSION | `gradle.properties` where only `mod_version` / `mantle_version` / `mantle_range` lines changed | T1 | `build`, then read `META-INF/neoforge.mods.toml` inside the jar: versions and ranges; `mantle_range` checked against the Mantle tag it names |
 | UNIT | `src/test/**` | T1 | `build` (+ mutation proof for a new guard) |
 | GAMETEST | `src/main/java/**/gametest/**`, `src/gametest/**`, generated `structure/gametest/**` | T2 | `build` + full gametest |
 | UITEST | Tinkers `src/main/java/**/client/uitest/**`, `src/uitest/**` | T2 | `build` + the changed scenarios **alone** and **inside their tag slice** (order matters), green twice; mutation proof for a new assert |
 | UITEST-FW | Mantle `src/main/java/slimeknights/mantle/client/uitest/**` | T2 now | `build` + `"-PuitestTags=suite,smoke"`; the next T4 covers the rest |
-| DATAGEN | provider classes (`*Provider.java`, `*Generator.java` under a `data` package; `**/datagen/**`) — a hand-kept allow-list, because `data` packages also hold runtime code (Mantle's `slimeknights.mantle.data` is entirely runtime) | T2 | `runData` + `runServerData` + `Test-GeneratedUnchanged.ps1`. **Output byte-identical => done (T1).** Otherwise the changed generated paths decide (next two rows) |
+| DATAGEN | provider classes — a hand-kept allow-list, because `data` packages also hold runtime code: Tinkers `*Provider.java` / `*Generator.java` under a `data` package **except** `library/client/data/**` (`MaterialPartTextureGenerator`, `AbstractPartSpriteProvider`, `AbstractMaterialSpriteProvider` run in game through `ClientGeneratePartTexturesCommand`) and providers read by non-data code (`world/data/VillagerTradeProvider`, read by `TradeGameTests`); Mantle `datagen/*Provider.java` and, of the mostly runtime `slimeknights.mantle.data`, only `GenericDataProvider`, `BuiltinRegistryTagProvider` and `datamap/*Provider`. Everything else in a data package is RUNTIME | T2 | `runData` + `runServerData` + `Test-GeneratedUnchanged.ps1`. **Output byte-identical => done (T1).** Otherwise the changed generated paths decide (next two rows). A changed public provider (`library/**`, Mantle) also needs a unit test of the changed branch: identical Tinkers output does not cover addons |
+| GEN-CACHE | `src/generated/resources/.cache/**` | T0 | none: the generated outputs of the same range decide |
 | GEN-CLIENT | `src/generated/resources/assets/**`, `src/main/resources/assets/**` | T2/T3 | `build` + uitest `render` slice + the scenarios of the feature |
 | GEN-SERVER | `src/generated/resources/data/**`, `src/main/resources/data/**` | T2/T3 | `build` + full gametest (+ `jei` slice when recipes changed) |
 | RUNTIME | any other `src/main/java/**` | T3 | area slice from the map below |
-| CROSS | registration holders, `TConstruct.java`, `TinkerClient`, mixins, network, `META-INF/**` (mods.toml, access transformer, mixin configs), `build.gradle`, dependency / Minecraft / NeoForge versions in `gradle.properties` | T4 | everything |
 | UNKNOWN | anything else | T4 | safe fallback, as in test impact analysis |
 
-Area map for RUNTIME (uitest tags as defined in `UiTestTags` / `TinkerUiTestScenarios`; **initial and unverified — check it
-against the scenario inventory when the classifier is built**):
+Area map for RUNTIME (uitest tags as defined in `UiTestTags` / `TinkerUiTestScenarios`; checked against the scenario inventory
+on 2026-11-30: every tag exists and has scenarios). A RUNTIME path no row matches gets `smoke` only, and `Get-VerificationTier`
+prints a note to pick the slice by hand:
 
 | Touched | uitest slice |
 |---|---|
@@ -931,7 +947,9 @@ Every slice also includes `smoke`.
 | After a T4 | the carry-forward rule |
 
 **Carry-forward rule.** A green T4 at commit `C` remains the certification of head `H` when the classes of `C..H` are only DOC,
-VERSION, UNIT, GAMETEST, UITEST, or DATAGEN with byte-identical output. Run only what those classes ask for, and record both
+VERSION, UNIT, GAMETEST, UITEST (Tinkers scenarios; not Mantle's uitest framework, UITEST-FW) or DATAGEN with byte-identical
+output (TOOLING and GEN-CACHE are neither built nor shipped and do not break it either). `Get-VerificationTier -Range C..H`
+prints the verdict. Run only what those classes ask for, and record both
 commits in the tag message ("certified at `C`; `C..H`: test-only + docs"). Anything else in `C..H` => a new T4 — which is the
 reason to do the reviews first.
 
@@ -941,7 +959,11 @@ server enables them), so the jar's bytes do change with a test-only commit; what
 
 **Backport lines.** A line that is released gets exactly one T4, at its release head; before it, only `build` + gametest + the
 change's own guards (plus the datagen golden diff when the change regenerates data). A line that receives commits but is not
-released in the same pass gets no T4 until its release.
+released in the same pass gets no T4 until its release. `scripts/backport/Invoke-Backport.ps1` does the picks
+(`git cherry-pick -x` with rerere, in order, one line worktree after the other), classifies each commit (present / present
+adapted / identical / same patch / adapted / empty), stops at the first conflict with its files and hunks (the pick is left in
+progress; rerun the same command after `git cherry-pick --continue`), and prints each line's tier; `-DryRun` simulates with
+`git merge-tree` without touching the worktrees.
 
 ## Review findings
 
@@ -961,9 +983,11 @@ milestone's Phase 0.5. A flaky scenario is handled by [Red runs](#red-runs), not
 - A delta review verifies the fixes and what they could have broken. New non-blocking observations go to "Deferred findings";
   they do not open a round.
 - At most two review passes per release (review + delta). A third needs a blocker.
-- A small patch (one theme, about ten commits or fewer) gets **one** review of the whole candidate (Fable, as the release
-  review) plus a read-only delta of the fixes. Larger work keeps a review after each fix round and the Fable review at the end.
-  Reviews come before the T4.
+- A small patch (one theme and about ten commits or fewer on the newest line, both repositories together; backport picks,
+  adaptation commits, the version bump and docs-only commits not counted; the plan states which case applies when the patch
+  is planned, and when in doubt it is larger work) gets **one** review of the whole candidate (Fable, as the release review)
+  plus a read-only delta review of the fixes. Larger work keeps an Opus review per item group and ends with the Fable release
+  review. Each of these reviews has at most two passes (review + delta); a third needs a blocker. Reviews come before the T4.
 
 ## Red runs
 
@@ -989,11 +1013,14 @@ failing ids, the log excerpt and the PNG, then classify:
 
 ```powershell
 $r = Get-Content "<tinkers>\run\clientUiTest\uitest-results.json" -Raw | ConvertFrom-Json
-$ids = $r.PSObject.Properties | Where-Object { $_.Value -notmatch '^(ok$|warn:)' } | ForEach-Object { ($_.Name -split ':')[-1] }
+$ids = $r.PSObject.Properties | Where-Object { $_.Value -notmatch '^(ok$|warn:)' -and $_.Name -notmatch '^mantle:(suite_setup|world_upgrade|mod_loading|filter)$' } | ForEach-Object { ($_.Name -split ':')[-1] }
+if (-not $ids) { throw 'no failed scenario id (client died early or results missing): environment failure, see step 2; do not rerun' }
 & "<tinkers>\gradlew.bat" -p "<tinkers>" runClientUiTest "-PuitestOnly=$($ids -join ',')"
 ```
 
-With the predecessor: `runClientUiTest "-PuitestOnly=<prev>,<failed>"`.
+With the predecessor: `runClientUiTest "-PuitestOnly=<prev>,<failed>"`. `Invoke-Battery` prints both commands for a red uitest
+step (predecessors from the client log), and none when the failure is environmental (an empty `-PuitestOnly=` would run the
+whole suite).
 
 | Alone | With its predecessor | Class | Next step |
 |---|---|---|---|

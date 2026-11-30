@@ -787,10 +787,15 @@ puts the player back to the state it found after the world warmup, so a scenario
   sets that state up itself.
 - Guarded by `mantle:baseline_reset` (tags `suite`, `smoke`, `world`): it dirties survival mode, another hotbar slot with a shield in use, a fishing
   rod with its hook out, an effect with particles, fire, a pig, the player moved and turned, a chest menu open on the server, third person camera,
-  hidden HUD, then the held use key, the body and head turned off the view and more particles; it checks the dirt landed (control) and has no
-  cleanup. The reset after it must verify clean. Mutations (`-PuitestOnly=baseline_reset`): the reset doing nothing → red with 20 problems;
-  only the body realignment skipped → red, `body yaw 150.5 … expected 100.5` (and `mantle:suite_setup` red with `body yaw 50.5`: the world's
-  saved player starts with the body 50° off the head, the javelin's "50° alone").
+  hidden HUD, then the held use key, the body and head turned off the view, more particles and a stack only the client has; it checks the dirt
+  landed (control) and has no cleanup. The reset after it must verify clean. Mutations (`-PuitestOnly=baseline_reset`): the reset doing nothing
+  → red with 20 problems; only the body realignment skipped → red, `body yaw 150.5 … expected 100.5` (and `mantle:suite_setup` red with
+  `body yaw 50.5`: the world's saved player starts with the body 50° off the head, the javelin's "50° alone"); only the changed slots sent
+  instead of the whole inventory → red, `inventory not empty (slots [5: 1 minecraft:dirt] …)`, and so is `jei_tool_inventory_transfer`.
+- **Ghost stacks:** the reset resends the whole inventory (`sendAllDataToRemote`), not only the slots the server thinks changed. Closing a menu
+  puts its crafting grid back with `Inventory#placeItemBackInInventory`, which sends the slot straight to the client past the menu's sent-slot
+  cache; a server clear right after it then matches that cache and is never sent. Found by the first T4 with the reset:
+  `jei_tool_inventory_transfer` left 2 planks in the client's hotbar slot 1 that the server no longer had.
 
 **State dump on failure.** When a scenario fails (any phase, a timeout, the suite timeout) or a reset after it leaves state, the suite writes
 `uitest-screenshots/<id path>.fail.txt` (one section per failure, appended) and logs the same as one line (`uitest: state at <id>: …`): the

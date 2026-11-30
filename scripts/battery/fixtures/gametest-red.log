@@ -1,0 +1,7 @@
+[30nov.2026 16:29:16.825] [Server thread/INFO] [net.minecraft.gametest.framework.GameTestServer/]: ========= 199 GAME TESTS COMPLETE IN 9.500 s ======================
+[30nov.2026 16:29:16.825] [Server thread/ERROR] [net.minecraft.gametest.framework.GameTestServer/]: 2 required tests failed :(
+[30nov.2026 16:29:16.825] [Server thread/ERROR] [net.minecraft.gametest.framework.GameTestServer/]:    - tconstruct:melter_melts_iron: Expected 90 mb of molten iron, got 0
+[30nov.2026 16:29:16.825] [Server thread/ERROR] [net.minecraft.gametest.framework.GameTestServer/]:    - tconstruct:casting_basin with rotation clockwise_90: Timed out
+[30nov.2026 16:29:16.826] [Server thread/INFO] [net.minecraft.gametest.framework.GameTestServer/]: 1 optional tests failed
+[30nov.2026 16:29:16.826] [Server thread/ERROR] [net.minecraft.gametest.framework.GameTestServer/]:    - tconstruct:optional_thing: flaky
+[30nov.2026 16:29:16.826] [Server thread/INFO] [net.minecraft.gametest.framework.GameTestServer/]: ====================================================

@@ -1,0 +1,7 @@
+{
+  "mantle:suite_setup": "ok",
+  "tconstruct:tinker_station": "ok",
+  "tconstruct:part_builder": "fail: capture: expected the station title, found none",
+  "tconstruct:smeltery": "ok",
+  "tconstruct:use_model_rod": "fail: control region counted 9 px (expected 0)"
+}

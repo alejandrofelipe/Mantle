@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="slimeknights.BarTest" tests="3" skipped="0" failures="1" errors="1" timestamp="2026-11-30T19:58:36.774Z" hostname="h" time="0.1">
+  <properties/>
+  <testcase name="ok()" classname="slimeknights.BarTest" time="0.01"/>
+  <testcase name="broken()" classname="slimeknights.BarTest" time="0.01"><failure message="expected 1 but was 2" type="org.opentest4j.AssertionFailedError">trace</failure></testcase>
+  <testcase name="crashes()" classname="slimeknights.BarTest" time="0.01"><error message="NPE" type="java.lang.NullPointerException">trace</error></testcase>
+</testsuite>

@@ -1,0 +1,7 @@
+[30nov.2026 16:30:20.000] [Render thread/INFO] [Mantle/]: uitest: suite armed
+[30nov.2026 16:30:26.319] [Render thread/INFO] [Mantle/]: uitest: [1/4] tconstruct:tinker_station
+[30nov.2026 16:30:28.411] [Render thread/INFO] [Mantle/]: uitest: [2/4] tconstruct:part_builder
+[30nov.2026 16:30:30.383] [Render thread/INFO] [Mantle/]: uitest: [3/4] tconstruct:smeltery
+[30nov.2026 16:30:32.397] [Render thread/INFO] [Mantle/]: uitest: [4/4] tconstruct:use_model_rod
+[30nov.2026 16:30:40.000] [Render thread/WARN] [minecraft/TextureAtlas]: Duplicate sprite tconstruct:item/foo
+[30nov.2026 16:30:41.000] [Server thread/FATAL] [minecraft/MinecraftServer]: Error executing task on Server

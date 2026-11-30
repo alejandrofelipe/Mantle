@@ -1,0 +1,7 @@
+{
+  "mantle:world_upgrade": "warn: the world was upgraded without a backup",
+  "mantle:suite_setup": "ok",
+  "tconstruct:tinker_station": "ok",
+  "tconstruct:part_builder": "ok",
+  "tconstruct:smeltery": "ok"
+}

@@ -6,7 +6,9 @@
   Implements the change class -> tier table and the RUNTIME area map of COMMANDS.md "Verification tiers" (rules kept in
   tier-rules.psd1 next to this script). Each changed path gets one class (CROSS first, then the first matching class; unknown
   paths are UNKNOWN = T4); the range takes the highest tier and the union of the commands. gradle.properties is VERSION (T1)
-  when only mod_version / mantle_version / mantle_range lines changed, CROSS (T4) otherwise.
+  when only mod_version / mantle_version / mantle_range lines changed, CROSS (T4) otherwise. A GAMETEST / UITEST-FW / UITEST
+  file whose diff adds or removes an event hook, a static initializer or an inert-switch line (GuardPatterns in the rules) is
+  CROSS too, with a note: a player's game may load it.
 
   Works on both layouts: Tinkers (src/main/java/slimeknights/tconstruct) and Mantle (src/main/java/slimeknights/mantle). Mantle
   has no gametest/uitest suites and its unit tests live in the Tinkers suite, so for a Mantle range the Tinkers build and the
@@ -135,6 +137,13 @@ function Get-GradlePropertiesClass {
   return 'VERSION'
 }
 
+# the changed lines of a test file that match GuardPatterns (tier-rules.psd1): an event hook, a static initializer or a guard
+function Get-GuardLines([string]$path) {
+  $diff = & git -C $Repo -c core.quotepath=false diff -U0 --no-color --no-renames $fromSha $toSha -- $path
+  return @($diff | Where-Object { $_ -match '^[+-]' -and $_ -notmatch '^(\+\+\+|---) ' } | ForEach-Object { $_.Substring(1) } |
+    Where-Object { Test-AnyMatch $_ $config.GuardPatterns } | ForEach-Object { $_.Trim() })
+}
+
 $entries = foreach ($path in $paths) {
   $name = $null
   if ($path -eq 'gradle.properties') {
@@ -142,6 +151,13 @@ $entries = foreach ($path in $paths) {
   } else {
     foreach ($c in $config.Classes) {
       if ((Test-AnyMatch $path $c.Patterns) -and -not (Test-AnyMatch $path $c.Exclude)) { $name = $c.Name; break }
+    }
+  }
+  if ($name -and $name -in @($config.GuardClasses)) {
+    $guardLines = @(Get-GuardLines $path)
+    if ($guardLines.Count -gt 0) {
+      $notes.Add("$path ($name) changes an event hook, static initializer or inert-switch line ($($guardLines -join ' | ')): promoted to CROSS, since a player's game may load it (T4, no carry-forward)")
+      $name = 'CROSS'
     }
   }
   if (-not $name) { $name = 'UNKNOWN' }

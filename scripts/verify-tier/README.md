@@ -18,6 +18,11 @@ pwsh -NoProfile -File "...\Get-VerificationTier.ps1" -Repo "...\tinkers" -Range 
   CROSS is checked first, then the first matching class wins per file; a range takes the highest tier and the union of the
   commands. `gradle.properties` is VERSION (T1) when only `mod_version` / `mantle_version` / `mantle_range` lines changed
   (comments ignored), CROSS otherwise. A path no rule knows is UNKNOWN (T4).
+- **Guard lines in test code:** a GAMETEST / UITEST-FW / UITEST file whose diff adds or removes a line matching
+  `GuardPatterns` (`@EventBusSubscriber`, `@SubscribeEvent`, `isActive(`, `isGametestEnabled(`, `mantle.uitest`, a `static {`
+  initializer) is promoted to CROSS with a `note:`: `TinkerUiTestScenarios` is an `@EventBusSubscriber(Dist.CLIENT)` loaded
+  in every client and inert only through `UiTestScenarios.isActive()`. `addListener` is not listed: in these folders it
+  registers a scenario's own tick poller from inside its body.
 - **Added to the strategy's table:** `TOOLING` (T0: `scripts/**`, `hotswap.ps1`; proof = the folder's `Test-*.ps1`),
   `GEN-CACHE` (T0: `src/generated/resources/.cache/**`, the outputs decide) and non-shipped repository files under `DOC`
   (changelog, issue templates, CI file, formatter settings, `project_files/`).
@@ -29,8 +34,9 @@ pwsh -NoProfile -File "...\Get-VerificationTier.ps1" -Repo "...\tinkers" -Range 
 - **GEN-CLIENT / GEN-SERVER** report exit code 2 with the label `T2/T3`: their proof (render slice / full gametest) is the
   class's own command set, not the T3 one.
 - **RUNTIME paths with no area entry** get the `smoke` slice and a `note:`; extend the area map when that happens.
-- **Self-test:** `Test-VerificationTier.ps1` builds throwaway Tinkers-like and Mantle-like repos and checks 47 cases
-  (every class, the exclusions, CROSS precedence, area slices, Vulkan, Java 21 vs 25, range forms, usage errors).
+- **Self-test:** `Test-VerificationTier.ps1` builds throwaway Tinkers-like and Mantle-like repos and checks 54 cases
+  (every class, the exclusions, CROSS precedence, guard-line promotion, area slices, Vulkan, Java 21 vs 25, range forms,
+  usage errors).
 
 Gate replay (strategy §12, phase 2) on Tinkers 3.18.2, each commit as `<sha>^..<sha>`: `98b4de0535` T2/T3 (assets, datagen,
 uitest), `125b5c4489` T1, `42f7e001a8` T2 (uitest), `646ba52fcc` T1 (version), `2aee9d877b` T2 (datagen), `9e1638235a` T1,

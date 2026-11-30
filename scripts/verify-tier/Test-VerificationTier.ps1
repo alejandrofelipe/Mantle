@@ -68,11 +68,18 @@ function Test-Case([string]$name, [string]$dir, [hashtable]$files, [int]$expecte
   }
 }
 
+# a client-loaded scenario class kept inert by its guard (the shape of TinkerUiTestScenarios#clientSetup)
+function Get-Scenarios([string]$setup = "    if (!UiTestScenarios.isActive()) {`n      return;`n    }`n    register();", [string]$body = '    int settle = 5;', [string]$extra = '') {
+  return "@EventBusSubscriber(modid = `"tconstruct`", value = Dist.CLIENT)`npublic class TinkerUiTestScenarios {`n  @SubscribeEvent`n  static void clientSetup(FMLClientSetupEvent event) {`n$setup`n  }`n`n  static void scenarioBody() {`n$body`n  }`n$extra}`n"
+}
+
 try {
   New-Repo $tinkers @{
     'gradle.properties' = "mod_version=1.0.0`nminecraft_version=26.2`nneoforge_version=26.2.0.95`nmantle_version=1.0`nmantle_range=[1.0,)`n"
     'README.md' = 'readme'
     "$T/TConstruct.java" = 'class TConstruct {}'
+    "$T/client/uitest/TinkerUiTestScenarios.java" = (Get-Scenarios)
+    "$T/gametest/FooGameTests.java" = "public class FooGameTests {`n  static void test() {`n    int x = 1;`n  }`n}`n"
   }
   New-Repo $mantle @{
     'gradle.properties' = "mod_version=1.0.0`nminecraft_version=1.21.11`n"
@@ -94,6 +101,14 @@ try {
   Test-Case 'gametest => T2 GAMETEST, full gametest' $tinkers @{ "$T/gametest/FooGameTests.java" = 'x' } 2 { param($r) if (($r.commands -join ' ') -match 'runGameTestServer' -and $r.carryForward) { $true } else { 'no gametest' } }
   Test-Case 'Tinkers uitest scenario => T2 UITEST, carry-forward' $tinkers @{ "$T/client/uitest/FooScenarios.java" = 'x' } 2 { param($r) if ($r.classes[0].name -eq 'UITEST' -and $r.carryForward) { $true } else { $r.classes[0].name } }
   Test-Case 'uitest world zip => T2 UITEST' $tinkers @{ 'src/uitest/uitest-world.zip' = 'x' } 2
+  # guard lines in client-loaded test code (F2 of the phase 2+4 review)
+  $S = "$T/client/uitest/TinkerUiTestScenarios.java"
+  Test-Case 'uitest: scenario body + its own tick poller => stays UITEST, carry-forward' $tinkers @{ $S = (Get-Scenarios -body "    int settle = 6;`n    NeoForge.EVENT_BUS.addListener(ClientTickEvent.Post.class, poller);") } 2 { param($r) if ($r.classes[0].name -eq 'UITEST' -and $r.carryForward -and -not (($r.notes -join ' ') -match 'promoted')) { $true } else { "$($r.classes[0].name) $($r.notes)" } }
+  Test-Case 'uitest: the isActive() guard removed => CROSS T4 + note' $tinkers @{ $S = (Get-Scenarios -setup '    register();') } 4 { param($r) if ($r.classes[0].name -eq 'CROSS' -and -not $r.carryForward -and ($r.notes -join ' ') -match 'TinkerUiTestScenarios\.java \(UITEST\).*isActive\(\).*promoted to CROSS') { $true } else { "$($r.classes[0].name) $($r.notes)" } }
+  Test-Case 'uitest: an unguarded @SubscribeEvent added => CROSS T4' $tinkers @{ $S = (Get-Scenarios -extra "`n  @SubscribeEvent`n  static void onTick(ClientTickEvent.Post event) {`n    poke();`n  }`n") } 4 { param($r) if ($r.classes[0].name -eq 'CROSS' -and ($r.notes -join ' ') -match '@SubscribeEvent') { $true } else { "$($r.classes[0].name) $($r.notes)" } }
+  Test-Case 'uitest: a static initializer added => CROSS T4' $tinkers @{ $S = (Get-Scenarios -extra "`n  static {`n    poke();`n  }`n") } 4
+  Test-Case 'gametest: an @EventBusSubscriber added => CROSS T4' $tinkers @{ "$T/gametest/FooGameTests.java" = "@EventBusSubscriber(modid = `"tconstruct`")`npublic class FooGameTests {`n  static void test() {`n    int x = 1;`n  }`n}`n" } 4 { param($r) if ($r.classes[0].name -eq 'CROSS') { $true } else { $r.classes[0].name } }
+  Test-Case 'gametest: a test body edited => stays GAMETEST' $tinkers @{ "$T/gametest/FooGameTests.java" = "public class FooGameTests {`n  static void test() {`n    int x = 2;`n  }`n}`n" } 2 { param($r) if ($r.classes[0].name -eq 'GAMETEST' -and $r.carryForward) { $true } else { $r.classes[0].name } }
   Test-Case 'provider => T2 DATAGEN, no carry-forward' $tinkers @{ "$T/tools/data/FooProvider.java" = 'x' } 2 { param($r) if ($r.classes[0].name -eq 'DATAGEN' -and -not $r.carryForward -and (($r.commands -join ' ') -match 'runServerData')) { $true } else { 'datagen fields' } }
   Test-Case 'provider -DatagenIdentical => T1, carry-forward' $tinkers $null 1 { param($r) if ($r.carryForward -and -not (($r.commands -join ' ') -match 'runData')) { $true } else { 'identical fields' } } @('-DatagenIdentical')
   Test-Case 'library provider => unit test requirement' $tinkers @{ "$T/library/data/AbstractFooProvider.java" = 'x' } 2 { param($r) if (($r.requirements -join ' ') -match 'public provider API') { $true } else { 'no API note' } }
@@ -124,6 +139,7 @@ try {
   # --- Mantle layout ---
   Test-Case 'Mantle uitest framework => T2, not carried, Tinkers build + suite,smoke' $mantle @{ "$M/client/uitest/UiTestSuite.java" = 'x' } 2 { param($r) $c = $r.commands -join "`n"; if (-not $r.carryForward -and ($r.uitestTags -join ',') -eq 'suite,smoke' -and $c -match [regex]::Escape("$tinkers\gradlew.bat")) { $true } else { 'fields' } }
   Test-Case 'Mantle UiTestScenarios (inert switch) => T4' $mantle @{ "$M/client/uitest/UiTestScenarios.java" = 'x' } 4
+  Test-Case 'Mantle uitest framework: a @SubscribeEvent added => CROSS T4' $mantle @{ "$M/client/uitest/UiTestSuite.java" = "public class UiTestSuite {`n  @SubscribeEvent`n  static void onTick(ClientTickEvent.Post event) {}`n}`n" } 4 { param($r) if ($r.classes[0].name -eq 'CROSS') { $true } else { $r.classes[0].name } }
   Test-Case 'Mantle ClientEvents => T4' $mantle @{ "$M/client/ClientEvents.java" = 'x' } 4
   Test-Case 'Mantle book => T3 book,smoke' $mantle @{ "$M/client/book/Foo.java" = 'x' } 3 { param($r) if ((($r.uitestTags | Sort-Object) -join ',') -eq 'book,smoke') { $true } else { $r.uitestTags -join ',' } }
   Test-Case 'Mantle datagen provider => DATAGEN' $mantle @{ "$M/datagen/MantleFooProvider.java" = 'x' } 2 { param($r) if ($r.classes[0].name -eq 'DATAGEN') { $true } else { $r.classes[0].name } }

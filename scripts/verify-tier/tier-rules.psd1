@@ -13,6 +13,15 @@
 @{
   VersionKeys = @('mod_version', 'mantle_version', 'mantle_range')
 
+  # Test code that a player's game loads: TinkerUiTestScenarios is an @EventBusSubscriber(Dist.CLIENT) loaded in every client and
+  # kept inert only by its UiTestScenarios.isActive() checks; the gametest registration is kept inert by
+  # GameTestHooks.isGametestEnabled(). A file of these classes whose diff adds or removes a line matching GuardPatterns (an
+  # event hook loaded with the class, a static initializer, or one of the guards) is promoted to CROSS (T4, no carry-forward),
+  # with a note. NeoForge.EVENT_BUS.addListener is not listed: in these folders it registers a scenario's or test's own tick
+  # poller from inside its body (reached only through the guards), and listing it would make every new poller a T4.
+  GuardClasses = @('GAMETEST', 'UITEST-FW', 'UITEST')
+  GuardPatterns = @('@EventBusSubscriber', '@SubscribeEvent', '\bisActive\(', '\bisGametestEnabled\(', 'mantle\.uitest', '^\s*static\s*\{')
+
   Classes = @(
     @{
       # registration holders = the module classes (TinkerTools, TinkerSmeltery, TinkerClient, TinkerTags, ...) and Mantle's

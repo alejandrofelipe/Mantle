@@ -5,3 +5,5 @@
 [30nov.2026 16:30:32.397] [Render thread/INFO] [Mantle/]: uitest: [4/4] tconstruct:use_model_rod
 [30nov.2026 16:30:40.000] [Render thread/WARN] [minecraft/TextureAtlas]: Duplicate sprite tconstruct:item/foo
 [30nov.2026 16:30:41.000] [Server thread/FATAL] [minecraft/MinecraftServer]: Error executing task on Server
+[30nov.2026 16:30:42.000] [Render thread/INFO] [tconstruct/]: item_atlas_grid: greenheart sign missing texture magenta: 0 of 9216 pixels match in [60,240..156,336], average #69AF80
+[30nov.2026 16:30:43.000] [Worker-Main-1/ERROR] [minecraft/SpriteResourceLoader]: Using missing texture, unable to load tconstruct:item/bar

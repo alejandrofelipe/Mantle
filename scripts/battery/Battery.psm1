@@ -159,7 +159,8 @@ $clientLogChecks = [ordered]@{
   'creative tab duplicates' = 'already been added to the tab'
   'Error drawing entity' = 'Error drawing entity'
   'Missing FluidModel' = 'Missing FluidModel'
-  'missing textures' = '(?i)missing texture'
+  # vanilla's messages (SpriteResourceLoader, MaterialBaker); not a bare "missing texture", which item_atlas_grid logs for every passing sign
+  'missing textures' = '(?i)(using missing texture|missing texture(s| references) in model)'
   'shader errors' = '(?i)(shader.*(compile|link).*(error|fail)|failed to (compile|link) shader)'
   'Error executing task (FATAL)' = 'Error executing task'
 }

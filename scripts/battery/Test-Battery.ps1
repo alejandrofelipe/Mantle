@@ -62,6 +62,7 @@ try {
   Assert-True 'uitest path of an id' ((Get-UiTestPath 'tconstruct:use_model_rod') -eq 'use_model_rod')
   $cl = Get-ClientLogFindings (Join-Path $fx 'uitest-latest.log')
   Assert-True 'client log checks: Duplicate sprite 1, FATAL task 1, others 0' ($cl['Duplicate sprite'].count -eq 1 -and $cl['Error executing task (FATAL)'].count -eq 1 -and $cl['Missing FluidModel'].count -eq 0)
+  Assert-True 'client log checks: vanilla missing texture counted, a passing item_atlas_grid line not' ($cl['missing textures'].count -eq 1 -and $cl['missing textures'].first[0] -match 'Using missing texture') ($cl['missing textures'] | ConvertTo-Json -Compress)
 
   $lock = Test-SessionLocked
   Assert-True 'lock probe returns a verdict' ($null -ne $lock -and $lock.Contains('locked') -and $lock.Contains('inputDesktop')) ($lock | ConvertTo-Json -Compress)

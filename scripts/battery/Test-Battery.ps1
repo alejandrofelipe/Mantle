@@ -182,6 +182,20 @@ exit /b 1
   Remove-Item -LiteralPath $untracked
   Assert-True 'an untracked file outside src/ does not' ($d.Out -notmatch 'uncommitted changes') $d.Out
 
+  # lines without uitest tags (1.21.x: the Tinkers build passes only -PuitestOnly): never pass -PuitestTags there
+  $buildGradle = Join-Path $tinkers 'build.gradle'   # untracked, outside src/: the tree stays clean
+  Set-Content $buildGradle "runs { clientUiTest { if (project.hasProperty('uitestTags')) { systemProperty 'mantle.uitest.tags', project.property('uitestTags') } } }"
+  $d = Invoke-Battery-Child @('-Repo', $tinkers, '-Tier', '3', '-Tags', 'fluid', '-DryRun')
+  Assert-True 'build passes mantle.uitest.tags: T3 slice with -PuitestTags' ($d.Code -eq 0 -and $d.Out -match '"-PuitestTags=fluid,smoke"') $d.Out
+  Set-Content $buildGradle "runs { clientUiTest { if (project.hasProperty('uitestOnly')) { systemProperty 'mantle.uitest.only', project.property('uitestOnly') } } }"
+  $d = Invoke-Battery-Child @('-Repo', $tinkers, '-Tier', '3', '-Tags', 'fluid', '-Only', 'smeltery_,smoke_', '-DryRun')
+  Assert-True 'no uitest tags: T3 runs -Only, no -PuitestTags, warns about the slice' ($d.Code -eq 0 -and $d.Out -match 'runClientUiTest \(changed \+ slice ids\)\s.*"-PuitestOnly=smeltery_,smoke_"' -and $d.Out -notmatch 'PuitestTags=' -and $d.Out -match 'no uitest tags' -and $d.Out -match 'cover the slice fluid,smoke') $d.Out
+  $d = Invoke-Battery-Child @('-Repo', $tinkers, '-Tier', '3', '-DryRun')
+  Assert-True 'no uitest tags: a T3 without -Only => exit 2 asking for -Only' ($d.Code -eq 2 -and $d.Out -match 'no uitest tags' -and $d.Out -match '-Only' -and $d.Out -notmatch 'Plan:') $d.Out
+  $d = Invoke-Battery-Child @('-Repo', $tinkers, '-Tier', '4', '-Vulkan', '-DryRun')
+  Assert-True 'no uitest tags: -Vulkan (a tag slice) => exit 2' ($d.Code -eq 2 -and $d.Out -match 'Vulkan') $d.Out
+  Remove-Item -LiteralPath $buildGradle
+
   # --- real runs on the fake pair ------------------------------------------------------------------------------------------------
   $head = (& git -C $tinkers rev-parse HEAD).Trim()
   $recordFile = Join-Path $tinkers "build\battery\$head.json"

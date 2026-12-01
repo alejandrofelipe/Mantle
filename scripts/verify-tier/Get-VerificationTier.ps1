@@ -97,6 +97,10 @@ if (Test-Path -LiteralPath $propsFile) {
   if ($line) { $mcVersion = ($line -split '=', 2)[1].Trim() }
 }
 $javaHome = if ($mcVersion -like '1.*') { 'C:\Users\aleja\scoop\apps\temurin21-jdk\current' } else { 'C:\Users\aleja\scoop\apps\temurin25-jdk\current' }
+# uitest tags exist from 26.1.2 on (Mantle UiTestTags; the Tinkers build passes -PuitestTags as mantle.uitest.tags); an older
+# line ignores -PuitestTags and runs the whole suite, so its slices are given as -PuitestOnly id tokens
+$tinkersGradle = Join-Path $Tinkers 'build.gradle'
+$uitestTagsSupported = if (Test-Path -LiteralPath $tinkersGradle) { [bool](Select-String -LiteralPath $tinkersGradle -SimpleMatch 'mantle.uitest.tags' -Quiet) } else { $mcVersion -notlike '1.*' }
 
 function Test-VersionAtLeast([string]$version, [string]$minimum) {
   $a = [int[]]@(($version -split '[^0-9]+') | Where-Object { $_ } | ForEach-Object { [int]$_ })
@@ -251,7 +255,11 @@ if ($full) {
   if ($keys.Contains('gametest')) { $commands.Add((Format-Gradle $Tinkers 'runGameTestServer')) }
   if ($keys.Contains('uitestChanged')) {
     $commands.Add((Format-Gradle $Tinkers 'runClientUiTest "-PuitestOnly=<changed scenario ids>"') + '   # alone, twice')
-    $commands.Add((Format-Gradle $Tinkers 'runClientUiTest "-PuitestTags=<their tags>"') + '   # inside their tag slice, twice')
+    if ($uitestTagsSupported) {
+      $commands.Add((Format-Gradle $Tinkers 'runClientUiTest "-PuitestTags=<their tags>"') + '   # inside their tag slice, twice')
+    } else {
+      $commands.Add((Format-Gradle $Tinkers 'runClientUiTest "-PuitestOnly=<changed scenario ids>,<id tokens of the scenarios of their area>"') + '   # their slice as id tokens (no uitest tags on this line), twice')
+    }
     $requirements.Add("changed uitest files: $($uitestFolders -join ', ')")
   }
   if ($keys.Contains('uitestFramework')) { foreach ($t in 'suite', 'smoke') { if (-not $uitestTags.Contains($t)) { $uitestTags.Add($t) } } }
@@ -259,7 +267,11 @@ if ($full) {
   if ($keys.Contains('uitestArea')) { foreach ($t in $areaTags) { if (-not $uitestTags.Contains($t)) { $uitestTags.Add($t) } } }
   if ($recipesChanged -and -not $uitestTags.Contains('jei')) { $uitestTags.Add('jei') }
   if ($uitestTags.Count -gt 0) {
-    $commands.Add((Format-Gradle $Tinkers "runClientUiTest `"-PuitestTags=$($uitestTags -join ',')`""))
+    if ($uitestTagsSupported) {
+      $commands.Add((Format-Gradle $Tinkers "runClientUiTest `"-PuitestTags=$($uitestTags -join ',')`""))
+    } else {
+      $commands.Add((Format-Gradle $Tinkers "runClientUiTest `"-PuitestOnly=<id tokens of the $($uitestTags -join ',') scenarios>`"") + '   # no uitest tags on this line')
+    }
     if ($keys.Contains('uitestRender')) { $requirements.Add('assets changed: also run the scenarios of the feature (-PuitestOnly=<feature id tokens>)') }
     if ($needTokens) { $requirements.Add('tools/modifiers changed: also run the id tokens of the feature (-PuitestOnly=<tokens>, e.g. use_model_,_pose,zoom_,scope_)') }
   }
@@ -276,10 +288,19 @@ if ($full) {
     $batteryArgs.Add("-Tier $tier")
     if ($tier -eq 2 -and $keys.Contains('gametest')) { $batteryArgs.Add('-GameTest') }
     if ($tier -eq 2 -and $keys.Contains('datagen')) { $batteryArgs.Add('-Datagen') }
-    $tagList = @($uitestTags | Where-Object { -not ($tier -eq 3 -and $_ -eq 'smoke') })
-    if ($tagList.Count -gt 0) { $batteryArgs.Add("-Tags $($tagList -join ',')") }
-    if ($keys.Contains('uitestChanged')) { $batteryArgs.Add('-Only <changed scenario ids>') }
+    $onlyParts = New-Object System.Collections.Generic.List[string]
+    if ($keys.Contains('uitestChanged')) { $onlyParts.Add('<changed scenario ids>') }
+    if ($uitestTagsSupported) {
+      $tagList = @($uitestTags | Where-Object { -not ($tier -eq 3 -and $_ -eq 'smoke') })
+      if ($tagList.Count -gt 0) { $batteryArgs.Add("-Tags $($tagList -join ',')") }
+    } elseif ($uitestTags.Count -gt 0) {
+      $onlyParts.Add("<id tokens of the $($uitestTags -join ',') scenarios>")
+    }
+    if ($onlyParts.Count -gt 0) { $batteryArgs.Add("-Only $($onlyParts -join ',')") }
   }
+}
+if (-not $uitestTagsSupported -and ($uitestTags.Count -gt 0 -or $keys.Contains('uitestChanged'))) {
+  $notes.Add("this line (MC $mcVersion) has no uitest tags (UiTestTags and -PuitestTags are 26.1.2+): -PuitestTags would be ignored and run the whole suite, so each slice is given as -PuitestOnly id tokens (Invoke-Battery -Only)")
 }
 $battery = if ($batteryArgs.Count -gt 0) {
   "pwsh -NoProfile -File `"$(Join-Path (Split-Path $PSScriptRoot -Parent) 'battery\Invoke-Battery.ps1')`" -Repo `"$Repo`" $($batteryArgs -join ' ')"
@@ -290,7 +311,7 @@ $summary = [ordered]@{
   repo = $Repo; layout = $layout; minecraft = $mcVersion; range = "$fromSha..$toSha"
   tier = [int]$tier; label = $tierLabel; kinds = $kinds; carryForward = $carry; carryForwardBlockedBy = @($blocking)
   classes = @($classNames | ForEach-Object { $n = $_; [ordered]@{ name = $n; tier = [int]($entries | Where-Object { $_.Class -eq $n } | Select-Object -First 1).Tier; paths = @($entries | Where-Object { $_.Class -eq $n } | ForEach-Object { $_.Path }) } })
-  uitestTags = @($uitestTags); requirements = @($requirements); commands = @($commands); battery = $battery; notes = @($notes)
+  uitestTags = @($uitestTags); uitestTagsSupported = $uitestTagsSupported; requirements = @($requirements); commands = @($commands); battery = $battery; notes = @($notes)
 }
 
 if ($Json) {

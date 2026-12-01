@@ -33,10 +33,15 @@ pwsh -NoProfile -File "...\Get-VerificationTier.ps1" -Repo "...\tinkers" -Range 
   checkout (`-Tinkers`, default the sibling `..\tinkers`).
 - **GEN-CLIENT / GEN-SERVER** report exit code 2 with the label `T2/T3`: their proof (render slice / full gametest) is the
   class's own command set, not the T3 one.
+- **Lines without uitest tags** (1.21.1 … 1.21.11: no `UiTestTags`, the Tinkers build passes only `-PuitestOnly`): detected
+  from the Tinkers `build.gradle` (does it pass `mantle.uitest.tags`?), or from `minecraft_version` (`1.*` = no tags) when
+  there is no `build.gradle`. There `-PuitestTags` would be ignored and run the whole suite, so every slice is printed as
+  `-PuitestOnly=<id tokens of the <tags> scenarios>` and the battery line uses `-Only` instead of `-Tags`, with a `note:`;
+  the JSON says `uitestTagsSupported`.
 - **RUNTIME paths with no area entry** get the `smoke` slice and a `note:`; extend the area map when that happens.
-- **Self-test:** `Test-VerificationTier.ps1` builds throwaway Tinkers-like and Mantle-like repos and checks 54 cases
-  (every class, the exclusions, CROSS precedence, guard-line promotion, area slices, Vulkan, Java 21 vs 25, range forms,
-  usage errors).
+- **Self-test:** `Test-VerificationTier.ps1` builds throwaway Tinkers-like and Mantle-like repos and checks every class,
+  the exclusions, CROSS precedence, guard-line promotion, area slices, lines with and without uitest tags, Vulkan, Java 21 vs
+  25, range forms and usage errors.
 
 Gate replay (strategy §12, phase 2) on Tinkers 3.18.2, each commit as `<sha>^..<sha>`: `98b4de0535` T2/T3 (assets, datagen,
 uitest), `125b5c4489` T1, `42f7e001a8` T2 (uitest), `646ba52fcc` T1 (version), `2aee9d877b` T2 (datagen), `9e1638235a` T1,

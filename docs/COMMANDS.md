@@ -977,6 +977,12 @@ prints a note to pick the slice by hand:
 
 Every slice also includes `smoke`.
 
+**Lines without uitest tags.** `UiTestTags` and `-PuitestTags` exist from 26.1.2 on; the 1.21.x lines (1.21.1 … 1.21.11) only
+know `-PuitestOnly` and silently run the **whole suite** when given `-PuitestTags`. There a slice is a list of scenario id
+tokens: `Get-VerificationTier` prints `-PuitestOnly=<id tokens of the <tags> scenarios>` (and `-Only` in the battery line)
+for such a line, and `Invoke-Battery` never passes `-PuitestTags` to it (a slice without `-Only` is refused). Both detect the
+line from the Tinkers `build.gradle` (`mantle.uitest.tags`).
+
 ### When each tier runs
 
 | Moment | Tier |

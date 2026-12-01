@@ -73,6 +73,10 @@ if (Test-Path -LiteralPath $props) {
   if ($line) { $mcVersion = ($line -split '=', 2)[1].Trim() }
 }
 if (-not $JavaHome) { $JavaHome = if ($mcVersion -like '1.*') { 'C:\Users\aleja\scoop\apps\temurin21-jdk\current' } else { 'C:\Users\aleja\scoop\apps\temurin25-jdk\current' } }
+# uitest tags exist from 26.1.2 on (the Tinkers build passes -PuitestTags as mantle.uitest.tags); an older line ignores
+# -PuitestTags and runs the whole suite, so a slice there is given as -Only id tokens
+$tinkersGradle = Join-Path $Tinkers 'build.gradle'
+$uitestTagsSupported = if (Test-Path -LiteralPath $tinkersGradle) { [bool](Select-String -LiteralPath $tinkersGradle -SimpleMatch 'mantle.uitest.tags' -Quiet) } else { $mcVersion -notlike '1.*' }
 $golden = Join-Path (Split-Path $PSScriptRoot -Parent) 'verify-generated\Test-GeneratedUnchanged.ps1'
 
 # --- plan --------------------------------------------------------------------------------------------------------------------
@@ -95,11 +99,25 @@ if ($wantDatagen) {
 if ($Tier -ge 3 -or ($Tier -eq 2 -and $GameTest)) { Add-Gradle 'runGameTestServer' $Tinkers @('runGameTestServer') 'gametest' }
 if ($Tier -eq 4) {
   Add-Uitest 'runClientUiTest (full)' @()
-  if ($Vulkan) { Add-Uitest 'runClientUiTest (vulkan slice)' @('-PuitestBackend=vulkan', '-PuitestTags=render,fluid,book,smoke') }
+  if ($Vulkan) {
+    if (-not $uitestTagsSupported) { Write-Host "usage: -Vulkan runs a tag slice, and this line (MC $mcVersion) has no uitest tags (26.1.2+; the Vulkan backend is 26.2+)"; exit 2 }
+    Add-Uitest 'runClientUiTest (vulkan slice)' @('-PuitestBackend=vulkan', '-PuitestTags=render,fluid,book,smoke')
+  }
 } elseif ($Tier -ge 2) {
-  if ($Only.Count) { Add-Uitest 'runClientUiTest (changed, alone)' @("-PuitestOnly=$($Only -join ',')") }
   $sliceTags = @($Tags)
   if ($Tier -eq 3 -and $sliceTags -notcontains 'smoke') { $sliceTags += 'smoke' }
+  if ($sliceTags.Count -and -not $uitestTagsSupported) {
+    if (-not $Only.Count) {
+      Write-Host "usage: this line (MC $mcVersion) has no uitest tags (UiTestTags and -PuitestTags are 26.1.2+): -PuitestTags=$($sliceTags -join ',') would be ignored and run the whole suite. Pass the slice's scenario id tokens with -Only (Get-VerificationTier prints the placeholder)"
+      exit 2
+    }
+    Write-Host "warning: this line (MC $mcVersion) has no uitest tags: -PuitestTags is not passed (it would run the whole suite); the -Only tokens must cover the slice $($sliceTags -join ',')"
+    $sliceTags = @()
+    $onlyName = 'runClientUiTest (changed + slice ids)'
+  } else {
+    $onlyName = 'runClientUiTest (changed, alone)'
+  }
+  if ($Only.Count) { Add-Uitest $onlyName @("-PuitestOnly=$($Only -join ',')") }
   if ($sliceTags.Count) { Add-Uitest 'runClientUiTest (slice)' @("-PuitestTags=$($sliceTags -join ',')") }
 }
 if ($Tier -eq 2 -and -not ($Datagen -or $GameTest -or $Only.Count -or $Tags.Count)) {

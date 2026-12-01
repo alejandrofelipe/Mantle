@@ -24,6 +24,12 @@ pwsh -NoProfile -File "...\Invoke-Battery.ps1" -Repo "...\tinkers" -Tier 4
 | T3 | `build` + `runGameTestServer` [+ uitest `-Only` alone] + uitest `-Tags` + `smoke` |
 | T4 | `build` + `runData` + `runServerData` + golden diff + `runGameTestServer` + full `runClientUiTest` [+ Vulkan slice `render,fluid,book,smoke` with `-Vulkan`] + the jar's `neoforge.mods.toml` version lines; prints the manual remainder (PNG sample review, `mantle_range` against the Mantle tag) |
 
+- **Lines without uitest tags** (1.21.1 … 1.21.11; detected from the Tinkers `build.gradle`: does it pass
+  `mantle.uitest.tags`? Without a `build.gradle`, `minecraft_version` `1.*` = no tags): `-PuitestTags` is never passed there
+  (the line would ignore it and run the whole suite). A T2/T3 slice (`-Tags`, and T3's implicit `smoke`) needs the scenario id
+  tokens in `-Only`: with `-Only` the run warns and runs `-PuitestOnly` only (step `runClientUiTest (changed + slice ids)`);
+  without it the run refuses (exit 2). `-Vulkan` (a tag slice, 26.2+) is refused there too.
+
 - **Client-log checks after every uitest step** (T2 and T3 slices too, COMMANDS.md "Client log checks" and the result-reading
   rule): `Duplicate sprite`, `Can't create item stack`, creative tab duplicates, `Error drawing entity`, `Missing FluidModel`,
   vanilla's missing texture messages, shader errors and a `FATAL` `Error executing task` must all be 0. Any hit makes the step
@@ -61,4 +67,5 @@ pwsh -NoProfile -File "...\Invoke-Battery.ps1" -Repo "...\tinkers" -Tier 4
 - **Self-test:** `Test-Battery.ps1` checks the parsers (`Battery.psm1`) on `fixtures\`, the `-DryRun` plans of every tier
   and both layouts, and full runs against a fake checkout pair whose `gradlew.bat` only copies fixture outputs (red uitest
   with predecessors, environment and framework failures, client-log hits turning a Gradle-green T2 slice and T4 red, a green
-  T4 on a clean client log with an orphan to sweep, the dirty-tree rule, the leftover refusal).
+  T4 on a clean client log with an orphan to sweep, the dirty-tree rule, the leftover refusal), and the plans of a line
+  with and without uitest tags.

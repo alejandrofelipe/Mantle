@@ -13,6 +13,7 @@ $shell = (Get-Process -Id $PID).Path
 $root = Join-Path ([IO.Path]::GetTempPath()) ("verify-tier-selftest-" + [Guid]::NewGuid().ToString('N'))
 $tinkers = Join-Path $root 'tinkers'
 $mantle = Join-Path $root 'repo'
+$tinkers121 = Join-Path $root 'tinkers121'
 $T = 'src/main/java/slimeknights/tconstruct'
 $M = 'src/main/java/slimeknights/mantle'
 
@@ -77,6 +78,7 @@ try {
   New-Repo $tinkers @{
     'gradle.properties' = "mod_version=1.0.0`nminecraft_version=26.2`nneoforge_version=26.2.0.95`nmantle_version=1.0`nmantle_range=[1.0,)`n"
     'README.md' = 'readme'
+    'build.gradle' = "runs {`n  clientUiTest {`n    if (project.hasProperty('uitestTags')) {`n      systemProperty 'mantle.uitest.tags', project.property('uitestTags')`n    }`n  }`n}`n"
     "$T/TConstruct.java" = 'class TConstruct {}'
     "$T/client/uitest/TinkerUiTestScenarios.java" = (Get-Scenarios)
     "$T/gametest/FooGameTests.java" = "public class FooGameTests {`n  static void test() {`n    int x = 1;`n  }`n}`n"
@@ -84,6 +86,12 @@ try {
   New-Repo $mantle @{
     'gradle.properties' = "mod_version=1.0.0`nminecraft_version=1.21.11`n"
     "$M/Mantle.java" = 'class Mantle {}'
+  }
+  # a 1.21.x Tinkers line: its build passes -PuitestOnly only (no uitest tags before 26.1.2)
+  New-Repo $tinkers121 @{
+    'gradle.properties' = "mod_version=1.0.0`nminecraft_version=1.21.11`n"
+    'build.gradle' = "runs {`n  clientUiTest {`n    if (project.hasProperty('uitestOnly')) {`n      systemProperty 'mantle.uitest.only', project.property('uitestOnly')`n    }`n  }`n}`n"
+    "$T/TConstruct.java" = 'class TConstruct {}'
   }
 
   # --- T0 ---
@@ -147,6 +155,12 @@ try {
   Test-Case 'Mantle data runtime class => RUNTIME' $mantle @{ "$M/data/loadable/Foo.java" = 'x' } 3
   Test-Case 'Mantle GenericDataProvider => DATAGEN' $mantle @{ "$M/data/GenericDataProvider.java" = 'x' } 2
   Test-Case 'Mantle 1.21.x line => Java 21 in commands' $mantle @{ 'src/test/java/A.java' = 'x' } 1 { param($r) if (($r.commands -join ' ') -match 'temurin21') { $true } else { 'not java 21' } }
+
+  # --- lines without uitest tags (1.21.x): slices as -PuitestOnly / -Only, never -PuitestTags / -Tags ---
+  Test-Case '26.2 line (build passes mantle.uitest.tags): -PuitestTags and -Tags' $tinkers @{ "$T/smeltery/Foo.java" = 'x' } 3 { param($r) if ($r.uitestTagsSupported -and (($r.commands -join ' ') -match '-PuitestTags=fluid,smoke') -and $r.battery -match '-Tags fluid') { $true } else { "$($r.uitestTagsSupported) $($r.battery)" } }
+  Test-Case '1.21.x line, runtime: slice as -PuitestOnly id tokens, -Only in the battery, note' $tinkers121 @{ "$T/smeltery/Foo.java" = 'x' } 3 { param($r) $c = $r.commands -join "`n"; if (-not $r.uitestTagsSupported -and $c -notmatch 'PuitestTags' -and $c -match '-PuitestOnly=<id tokens of the fluid,smoke scenarios>' -and $r.battery -notmatch '-Tags' -and $r.battery -match '-Only <id tokens of the fluid,smoke scenarios>' -and ($r.notes -join ' ') -match 'no uitest tags') { $true } else { "$($r.uitestTagsSupported) | $c | $($r.battery)" } }
+  Test-Case '1.21.x line, changed scenario: alone + slice both as -PuitestOnly' $tinkers121 @{ "$T/client/uitest/FooScenarios.java" = 'x' } 2 { param($r) $c = $r.commands -join "`n"; if ($c -notmatch 'PuitestTags' -and $c -match '-PuitestOnly=<changed scenario ids>,<id tokens of the scenarios of their area>' -and $r.battery -match '-Only <changed scenario ids>' -and $r.battery -notmatch '-Tags') { $true } else { "$c | $($r.battery)" } }
+  Test-Case 'Mantle 1.21.x without a Tinkers build.gradle: the MC version decides (no tags)' $mantle @{ "$M/client/book/Foo.java" = 'x' } 3 { param($r) if (-not $r.uitestTagsSupported -and $r.battery -match '-Only <id tokens of the book,smoke scenarios>' -and $r.battery -notmatch '-Tags') { $true } else { "$($r.uitestTagsSupported) $($r.battery)" } } @('-Tinkers', (Join-Path $root 'no-tinkers'))
 
   # --- range forms and usage errors ---
   New-Case $tinkers @{ 'src/test/java/BarTest.java' = 'x' }

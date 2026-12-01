@@ -1016,6 +1016,14 @@ progress; rerun the same command after `git cherry-pick --continue`), and prints
 `git merge-tree` without touching the worktrees and classifies every commit of every line, predicted conflicts included,
 without stopping (a commit touching a file of an earlier predicted conflict is marked: its class may change once it is resolved).
 
+*One commit per fix on the line.* When a line's work ends up as one large commit (several fixes picked and adapted
+together), it may be split into one commit per fix before the push, as the 1.21.1 pilot did: each fix then carries its own
+guard and `fix(<line>): adapt …` follow-up, and each split commit keeps the `(cherry picked from commit <sha>)` trailers of
+the source commits it contains, so `Invoke-Backport` reruns and its completeness check still find them. The intermediate
+states of the split are **not** built or tested one by one; that is acceptable when the whole range passes its tier (the tier
+is computed and run on `<old head>..<new head>`), because only the end state ships. Say so in the plan; a `git bisect` across
+the split may land on a state that never ran (or does not compile), so bisect at the range boundaries first.
+
 ## Review findings
 
 The reviewer labels each finding with severity, **ship impact** (does fixing it change what a player, a server or an addon

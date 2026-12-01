@@ -1,6 +1,8 @@
 package slimeknights.mantle.client.uitest;
 
+import com.mojang.blaze3d.platform.Window;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.MouseHandler;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.commands.arguments.EntityAnchorArgument.Anchor;
 import net.minecraft.core.BlockPos;
@@ -11,6 +13,7 @@ import net.minecraft.world.InteractionHand;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 
+import java.lang.reflect.Field;
 import java.util.Objects;
 
 /** Helpers handed to scenarios; client-thread unless noted. */
@@ -45,5 +48,42 @@ public record UiTestContext(Minecraft mc) {
   /** Aims the player camera at a position (for in-world captures). */
   public void lookAt(BlockPos pos) {
     player().lookAt(Anchor.EYES, Vec3.atCenterOf(pos));
+  }
+
+  /* Mouse position as the game sees it; suite internal (the OS cursor is isolated, see UiTestInput) */
+
+  private static final Field MOUSE_X = field(MouseHandler.class, "xpos");
+  private static final Field MOUSE_Y = field(MouseHandler.class, "ypos");
+
+  /** Moves the game's mouse to the given GUI coordinates */
+  void moveMouse(double guiX, double guiY) {
+    Window window = mc.getWindow();
+    setMouse(guiX * window.getScreenWidth() / window.getGuiScaledWidth(), guiY * window.getScreenHeight() / window.getGuiScaledHeight());
+  }
+
+  /** Moves the mouse to the window center, where each scenario starts */
+  void centerMouse() {
+    Window window = mc.getWindow();
+    setMouse(window.getScreenWidth() / 2.0, window.getScreenHeight() / 2.0);
+  }
+
+  private void setMouse(double x, double y) {
+    try {
+      MOUSE_X.setDouble(mc.mouseHandler, x);
+      MOUSE_Y.setDouble(mc.mouseHandler, y);
+    } catch (IllegalAccessException e) {
+      throw new IllegalStateException("uitest: cannot move the mouse", e);
+    }
+  }
+
+  /** Accessible declared field, failing with the owner and name when it is missing */
+  static Field field(Class<?> owner, String name) {
+    try {
+      Field field = owner.getDeclaredField(name);
+      field.setAccessible(true);
+      return field;
+    } catch (ReflectiveOperationException e) {
+      throw new IllegalStateException("uitest: " + owner.getSimpleName() + " has no field " + name, e);
+    }
   }
 }

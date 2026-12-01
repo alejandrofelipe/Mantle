@@ -1,6 +1,8 @@
 package slimeknights.mantle.client.uitest;
 
+import com.mojang.blaze3d.platform.Window;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.MouseHandler;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.commands.arguments.EntityAnchorArgument.Anchor;
 import net.minecraft.core.BlockPos;
@@ -11,6 +13,7 @@ import net.minecraft.world.InteractionHand;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 
+import java.lang.reflect.Field;
 import java.util.Objects;
 
 /** Helpers handed to scenarios; client-thread unless noted. */
@@ -45,5 +48,46 @@ public record UiTestContext(Minecraft mc) {
   /** Aims the player camera at a position (for in-world captures). */
   public void lookAt(BlockPos pos) {
     player().lookAt(Anchor.EYES, Vec3.atCenterOf(pos));
+  }
+
+  /**
+   * Moves the GUI mouse position to the top left corner of the window, so no hover tooltip covers a capture; suite internal
+   * (the progress self-check), no public API on this line. Sets the handler's position directly rather than moving the OS
+   * cursor, which GLFW ignores while the window is unfocused.
+   */
+  void parkMouse() {
+    setMouse(0, 0);
+  }
+
+  /** Moves the mouse to the window center, where each scenario starts; suite internal (the OS cursor is isolated, see UiTestInput) */
+  void centerMouse() {
+    Window window = mc.getWindow();
+    setMouse(window.getScreenWidth() / 2.0, window.getScreenHeight() / 2.0);
+  }
+
+  private void setMouse(double x, double y) {
+    try {
+      MouseFields.X.setDouble(mc.mouseHandler, x);
+      MouseFields.Y.setDouble(mc.mouseHandler, y);
+    } catch (IllegalAccessException e) {
+      throw new IllegalStateException("uitest: failed to move the mouse", e);
+    }
+  }
+
+  /** Accessible declared field, failing with the owner and name when it is missing */
+  static Field field(Class<?> owner, String name) {
+    try {
+      Field field = owner.getDeclaredField(name);
+      field.setAccessible(true);
+      return field;
+    } catch (ReflectiveOperationException e) {
+      throw new IllegalStateException("uitest: " + owner.getSimpleName() + " has no field " + name, e);
+    }
+  }
+
+  /** {@link MouseHandler} position fields, resolved once on first use (scenarios may park the mouse every tick). */
+  private static final class MouseFields {
+    private static final Field X = field(MouseHandler.class, "xpos");
+    private static final Field Y = field(MouseHandler.class, "ypos");
   }
 }

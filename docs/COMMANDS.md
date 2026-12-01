@@ -343,7 +343,16 @@ one held and one worn), writes
 `run/clientUiTest/uitest-screenshots/*.png` +
 `run/clientUiTest/uitest-results.json` (scenario id → `"ok"` / `"fail: ..."`), then **exits on its own**
 (`BUILD SUCCESSFUL`; verified full run ≈ 6-7 min cold including the build, ~3 min in-world, zero leftover
-processes). **Do not interact with the window while it runs.**
+processes).
+
+> **Input isolation.** While the suite runs, the GLFW mouse, keyboard and focus callbacks are swapped for ones that drop the
+> events (restored at the end), so moving the mouse over the window or typing cannot change a capture; the game sees an
+> inactive window, the cursor is never grabbed, pause on lost focus is off meanwhile, and each scenario starts with the game's
+> mouse at the window center. The self-check `mantle:input_isolation` feeds fake OS events through the installed callbacks and
+> fails if any reached the game.
+
+> **Screen must be unlocked.** If the Windows session is locked, GL window creation fails in `glfwCreateWindow`
+> (`atio6axx.dll`, AMD driver) and the client never boots. That is the lock, not a flake — unlock and rerun.
 
 > **Startup screens.** The suite closes the first-launch accessibility onboarding screen (a fresh run dir or worktree whose
 > `options.txt` lacks `onboardAccessibility:false`) through its Continue path and goes on to the world; the log says

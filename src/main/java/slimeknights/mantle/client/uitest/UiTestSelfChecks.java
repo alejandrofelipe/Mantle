@@ -6,7 +6,7 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.phys.Vec3;
 import org.lwjgl.glfw.GLFW;
 import org.lwjgl.glfw.GLFWCharModsCallback;
@@ -47,7 +47,7 @@ final class UiTestSelfChecks {
     private List<String> grabbedOnOpen = List.of();
 
     @Override
-    public Identifier id() {
+    public ResourceLocation id() {
       return Mantle.getResource("input_isolation");
     }
 
@@ -163,7 +163,7 @@ final class UiTestSelfChecks {
     private static final int FILL_TOLERANCE = 8;
 
     @Override
-    public Identifier id() {
+    public ResourceLocation id() {
       return Mantle.getResource("progress_hidden");
     }
 

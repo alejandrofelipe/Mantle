@@ -6,7 +6,8 @@ import net.neoforged.neoforge.client.event.RenderFrameEvent;
 import net.neoforged.neoforge.client.event.RenderGuiEvent;
 import net.neoforged.neoforge.client.event.ScreenEvent;
 import net.neoforged.neoforge.common.NeoForge;
-import org.jspecify.annotations.Nullable;
+
+import javax.annotation.Nullable;
 
 /**
  * Shows the suite's progress while it runs: a thin vertical bar on the left edge of the window, colored like the XP bar and filling up

@@ -41,8 +41,15 @@ pwsh -NoProfile -File "...\Invoke-Backport.ps1" -Source "...\tinkers" -Commits 9
   progress: resolve minimally, say what was adapted in the message, `git cherry-pick --continue`, and rerun the same command
   (picked commits are recognised as present, so the rerun continues after the conflict). `-AbortOnConflict` aborts instead.
   Line-specific follow-ups belong in a separate `fix(<line>): adapt …` commit.
-- **Preconditions** (exit 2): the worktree has no uncommitted tracked change and no cherry-pick / revert / merge / rebase
-  in progress; each `-Lines` branch is checked out in a worktree of `-Source`.
+- **Preconditions** (exit 2): no cherry-pick / revert / merge / rebase in progress; no staged change; no uncommitted change
+  in a tracked file (unless `-AllowLocalChanges`, below); no untracked file in a path that a commit still to pick touches (git
+  would refuse to overwrite it mid-run); each `-Lines` branch is checked out in a worktree of `-Source`.
+- **Red-first guards written before the picks** (the guard proven red on the line, then the fix picked): an untracked new
+  file is accepted as is. An edit to a tracked file (e.g. a new case in an existing gametest class) needs `-AllowLocalChanges`,
+  which accepts unstaged tracked changes as long as no commit still to pick touches those files (checked up front, exit 2
+  naming them). Git leaves such files alone in a pick, an empty-pick `--skip` and an `--abort` (the self-test checks all
+  three). When resolving a conflict with local changes around, `git add` only the resolved files, never `-A`. If the guard
+  sits in a file the picks touch, commit it first or `git stash push -- <files>` before and `git stash pop` after.
 - **After the picks** of a line: `Get-VerificationTier` on `<old head>..HEAD` (tier, carry-forward verdict, Invoke-Battery
   line) and a completeness check (every commit on the line by patch id or trailer). Generated files picked as `identical`
   are only identical for the strategy's purpose once `runData` (+ `runServerData`) leaves the tree clean on that line.
@@ -51,7 +58,9 @@ pwsh -NoProfile -File "...\Invoke-Backport.ps1" -Source "...\tinkers" -Commits 9
   run (every commit classified past a predicted conflict, the commit touching its file marked, a second line not stopped), the
   stop at a conflict (pick left in progress, hunk printed), the refusal while it is in progress, the rerun after the
   resolution (adapted + identical + tier + completeness), rerere replaying the same conflict on a second line reached by
-  `-Lines`, `-AbortOnConflict`, and usage errors.
+  `-Lines`, `-AbortOnConflict`, the local-change preconditions (tracked change without the switch, in a picked file, an
+  untracked file in a picked path, a staged change) and a run with `-AllowLocalChanges` whose guard edit and untracked guard
+  survive the picks, the empty-pick skip and the abort, and usage errors.
 
 Replayed on the shipped 3.18.2 backport (`-Lines 26.1.2 -DryRun`): the four test commits are `present`, `98b4de0535` and
 `2aee9d877b` `present (adapted)` (picked with `-x`, patch id changed while picking), nothing new on the line.

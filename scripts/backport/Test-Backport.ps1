@@ -19,6 +19,7 @@ $root = Join-Path ([IO.Path]::GetTempPath()) ("backport-selftest-" + [Guid]::New
 $src = Join-Path $root 'src'
 $wt = Join-Path $root 'wt-line'
 $wt2 = Join-Path $root 'wt-line2'
+$wt3 = Join-Path $root 'wt-line3'
 $failures = 0
 
 function Invoke-Git([string]$dir) {
@@ -73,6 +74,7 @@ try {
   Invoke-Git $src branch line2 line | Out-Null
   Invoke-Git $wt cherry-pick -x $c3 | Out-Null
   Invoke-Git $src branch -f line2 line | Out-Null   # line2 = the same line state, for the second worktree
+  Invoke-Git $src branch line3 line | Out-Null      # line3 = the same again, for the local-changes cases
   $lineHead = "$(Invoke-Git $wt rev-parse HEAD)".Trim()
 
   # --- dry run ---
@@ -114,6 +116,30 @@ try {
   $r = Invoke-Tool @('-Source', $src, '-Commits', $all, '-Lines', 'line2', '-AbortOnConflict')
   Assert-True '-Lines maps the branch to its worktree; rerere replays the recorded resolution' ($r.Code -eq 3 -and $r.Out -match [regex]::Escape($wt2) -and $r.Out -match 'rerere replayed') $r.Out
   Assert-True '-AbortOnConflict: no pick in progress, clean tree, c1 and c4 kept' (-not (Test-PickInProgress $wt2) -and -not (& git -C $wt2 status --porcelain --untracked-files=no) -and @(Invoke-Git $wt2 rev-list "$before..HEAD").Count -eq 2) $r.Out
+
+  # --- local changes on the line (a red-first guard written before the pick) ---
+  Invoke-Git $src worktree add --quiet $wt3 line3 | Out-Null
+  $before3 = "$(Invoke-Git $wt3 rev-parse HEAD)".Trim()
+  Set-Lines $wt3 'f.txt' @('f guard written red-first')   # tracked, touched by no commit of the list
+  Set-Lines $wt3 'guard.txt' @('untracked guard')          # untracked, outside the picks
+  $r = Invoke-Tool @('-Source', $src, '-Commits', $all, '-Worktree', $wt3)
+  Assert-True 'local tracked change without -AllowLocalChanges => exit 2, names the file and the switch' ($r.Code -eq 2 -and $r.Out -match 'f\.txt' -and $r.Out -match '-AllowLocalChanges' -and $r.Out -match 'stash') $r.Out
+  Edit-Line $wt3 'a.txt' 0 'a guard in a picked file'
+  $r = Invoke-Tool @('-Source', $src, '-Commits', $all, '-Worktree', $wt3, '-AllowLocalChanges')
+  Assert-True '-AllowLocalChanges: a change in a file a pick touches => exit 2 naming it, nothing picked' ($r.Code -eq 2 -and $r.Out -match 'a commit still to pick touches \(a\.txt\)' -and "$(Invoke-Git $wt3 rev-parse HEAD)".Trim() -eq $before3) $r.Out
+  Invoke-Git $wt3 checkout -- a.txt | Out-Null
+  Set-Lines $wt3 'c.txt' @('untracked copy of what c6 adds')
+  $r = Invoke-Tool @('-Source', $src, '-Commits', $all, '-Worktree', $wt3, '-AllowLocalChanges')
+  Assert-True 'an untracked file in a path a pick adds => exit 2 naming it' ($r.Code -eq 2 -and $r.Out -match 'untracked files in paths a commit still to pick touches \(c\.txt\)') $r.Out
+  Remove-Item -LiteralPath (Join-Path $wt3 'c.txt')
+  Invoke-Git $wt3 add f.txt | Out-Null
+  $r = Invoke-Tool @('-Source', $src, '-Commits', $all, '-Worktree', $wt3, '-AllowLocalChanges')
+  Assert-True 'a staged change => exit 2 even with -AllowLocalChanges' ($r.Code -eq 2 -and $r.Out -match 'staged changes \(f\.txt\)') $r.Out
+  Invoke-Git $wt3 restore --staged f.txt | Out-Null
+  $r = Invoke-Tool @('-Source', $src, '-Commits', $all, '-Worktree', $wt3, '-AllowLocalChanges', '-AbortOnConflict')
+  $f = (Get-Lines $wt3 'f.txt') -join ''
+  Assert-True '-AllowLocalChanges: picks, empty-pick skip and abort run; c1 and c4 committed' ($r.Code -eq 3 -and $r.Out -match "$($c5.Substring(0,10)) present \(empty\)" -and $r.Out -match 'aborted' -and @(Invoke-Git $wt3 rev-list "$before3..HEAD").Count -eq 2) $r.Out
+  Assert-True '-AllowLocalChanges: the guard edit and the untracked guard survive, outside the commits' ($f -eq 'f guard written red-first' -and (Test-Path -LiteralPath (Join-Path $wt3 'guard.txt')) -and -not (@(Invoke-Git $wt3 diff --name-only "$before3..HEAD") -contains 'f.txt') -and (@(Invoke-Git $wt3 diff --name-only) -contains 'f.txt')) "f.txt = $f"
 
   # --- usage errors ---
   $r = Invoke-Tool @('-Source', $src, '-Commits', $c1, '-Lines', 'nope')

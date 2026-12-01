@@ -36,6 +36,11 @@
 .PARAMETER Source
   A checkout of the repository the commits come from (worktrees share the object store). Default: the current folder.
 
+.PARAMETER AllowLocalChanges
+  Accept unstaged changes to tracked files (e.g. a red-first guard written on the line before the pick) when no commit still
+  to pick touches them; git leaves such files alone in a pick, an empty-pick --skip and an --abort. Staged changes are always
+  refused. Untracked files are always accepted unless a commit still to pick touches their path (git would refuse the pick).
+
 .EXAMPLE
   ./Invoke-Backport.ps1 -Source C:\dev\tinkers -Commits 98b4de0535..fc5d164c9e -Lines 1.21.11,1.21.10 -DryRun
 #>
@@ -46,7 +51,8 @@ param(
   [string[]]$Worktree = @(),
   [string]$Source = (Get-Location).Path,
   [switch]$DryRun,
-  [switch]$AbortOnConflict
+  [switch]$AbortOnConflict,
+  [switch]$AllowLocalChanges
 )
 
 $ErrorActionPreference = 'Stop'
@@ -148,6 +154,28 @@ function Get-PickClass([string]$dir, [string]$c, [string]$n) {
   return 'identical'
 }
 
+# why the local state of a line worktree would make the picks unsafe (empty = fine): staged changes; unstaged tracked changes
+# without -AllowLocalChanges or in a path a commit still to pick touches; an untracked file in such a path
+function Get-LocalStateProblems([string]$dir, [string]$head) {
+  $pending = @($list | Where-Object { -not (Get-Presence $dir $head $_) })
+  $touched = New-Object System.Collections.Generic.HashSet[string]
+  foreach ($c in $pending) { foreach ($f in @(& git -C $dir -c core.quotepath=false diff-tree --no-commit-id --name-only -r --no-renames $c)) { [void]$touched.Add("$f") } }
+  $staged = @(& git -C $dir -c core.quotepath=false diff --cached --name-only)
+  $unstaged = @(& git -C $dir -c core.quotepath=false diff --name-only)
+  $untracked = @(& git -C $dir -c core.quotepath=false ls-files --others --exclude-standard)
+  $problems = New-Object System.Collections.Generic.List[string]
+  if ($staged.Count) { $problems.Add("staged changes ($($staged -join ', ')): a pick would refuse them; unstage (git restore --staged) or commit them") }
+  if ($unstaged.Count -and -not $AllowLocalChanges) {
+    $problems.Add("uncommitted changes in tracked files ($($unstaged -join ', ')): commit them, git stash push -- <files> (pop after the picks), or pass -AllowLocalChanges when no pick touches them")
+  } elseif ($unstaged.Count) {
+    $hit = @($unstaged | Where-Object { $touched.Contains($_) })
+    if ($hit.Count) { $problems.Add("local changes in files a commit still to pick touches ($($hit -join ', ')): commit or stash them first") }
+  }
+  $hitUntracked = @($untracked | Where-Object { $touched.Contains($_) })
+  if ($hitUntracked.Count) { $problems.Add("untracked files in paths a commit still to pick touches ($($hitUntracked -join ', ')): git would refuse to overwrite them; move them away or git stash push -u -- <files>") }
+  return $problems.ToArray()
+}
+
 function Get-ConflictHunks([string]$dir, [string]$file, [int]$maxHunks = 3, [int]$maxLines = 14) {
   $path = Join-Path $dir $file
   if (-not (Test-Path -LiteralPath $path)) { return @('    (file deleted on one side)') }
@@ -179,13 +207,14 @@ $tiers = New-Object System.Collections.Generic.List[object]
 foreach ($t in $targets) {
   $dir = $t.Dir
   Write-Host "=== $($t.Line) ($dir)$(if ($DryRun) { ' [dry run]' })"
+  $base = "$(Invoke-GitText $dir rev-parse HEAD)".Trim()
   if (-not $DryRun) {
     $state = Test-InProgress $dir
     if ($state) { Exit-With 2 "precondition: $($t.Line) has a $state in progress; finish it (or --abort / --quit) first" }
-    if (& git -C $dir status --porcelain --untracked-files=no) { Exit-With 2 "precondition: $($t.Line) has uncommitted changes in tracked files" }
+    $problems = @(Get-LocalStateProblems $dir $base)
+    if ($problems.Count) { Exit-With 2 "precondition: $($t.Line) has $($problems -join '; ')" }
     if ((& git -C $dir config --get rerere.enabled) -ne 'true') { Write-Host 'note: rerere.enabled is not set in this repository; enabled for these picks only' }
   }
-  $base = "$(Invoke-GitText $dir rev-parse HEAD)".Trim()
   $head = $base
   $stopped = $false
   $conflictFiles = New-Object System.Collections.Generic.HashSet[string]
@@ -268,7 +297,7 @@ foreach ($t in $targets) {
       $null = & git -C $dir cherry-pick --abort 2>&1
       Write-Host "  aborted: $($t.Line) is back at $($head.Substring(0, 10))"
     } else {
-      Write-Host "  resolve in $dir (minimal, note the adaptation in the message), git add, git cherry-pick --continue; then rerun this command with the same commit list (picked commits are skipped as present)"
+      Write-Host "  resolve in $dir (minimal, note the adaptation in the message), git add <the resolved files> (not -A, which would sweep local changes in), git cherry-pick --continue; then rerun this command with the same commit list (picked commits are skipped as present)"
     }
     $stopped = $true; break
   }

@@ -918,7 +918,7 @@ not after every change. Rationale and measurements:
 > # run a tier: pre-flight, Gradle steps in order, stop at the first failure, failed-only commands, sweep, build\battery\<sha>.json
 > pwsh -NoProfile -File "C:\Users\aleja\DEV\New Tinkers\repo\scripts\battery\Invoke-Battery.ps1" -Repo "<checkout>" -Tier <0-4> [-Tags a,b] [-Only id,...] [-GameTest] [-Datagen] [-Vulkan] [-DryRun]
 > # pick commits onto release-line worktrees (R5): class per commit, stop at the first conflict, tier per line
-> pwsh -NoProfile -File "C:\Users\aleja\DEV\New Tinkers\repo\scripts\backport\Invoke-Backport.ps1" -Source "<checkout>" -Commits <shas|A..B> -Lines <line,...> [-DryRun] [-AbortOnConflict]
+> pwsh -NoProfile -File "C:\Users\aleja\DEV\New Tinkers\repo\scripts\backport\Invoke-Backport.ps1" -Source "<checkout>" -Commits <shas|A..B> -Lines <line,...> [-DryRun] [-AbortOnConflict] [-AllowLocalChanges]
 > ```
 > The rules (class patterns, DATAGEN allow-list, area map) live in `scripts/verify-tier/tier-rules.psd1`; keep it, the tables
 > below and the strategy's §5.2 in step. `Invoke-Battery` refuses to start while a process of the same checkout pair is alive or,

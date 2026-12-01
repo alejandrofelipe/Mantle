@@ -423,6 +423,11 @@ processes). A green 1.21.10 run records 45 results: the 42 Tinkers scenarios, th
 > reads see the same clean frame. The self-check `mantle:progress_hidden` checks the left strip of a solid screen, read in
 > `close()` and in the written PNG, pixel by pixel, after a control read that shows the bar.
 
+> **Modifier keys.** Shift, Ctrl and Alt are polled from the GLFW key state (`Minecraft#hasShiftDown`...), past the isolated
+> callbacks. While one is held over the window the scenario clock stops (logged once per hold), a due capture moves back to the
+> tick before it and, with the progress bar shown on the held frames, waits for a frame rendered after the release. The suite
+> timeout keeps running and names the hold.
+
 > **The task fails on any failing result (since M5).** The client always exits 0, so `runClientUiTest` deletes
 > `uitest-results.json` before launching and reads it after the client exits: it fails (`BUILD FAILED`, listing each
 > `id: result`) when any result — `mantle:suite_setup` included — is not `"ok"`, when `mantle:suite_setup` is missing,

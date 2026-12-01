@@ -408,14 +408,20 @@ with a carried stack), `jei_tank_clickable` / `jei_smeltery_tank_clickable` / `j
 `run/clientUiTest/uitest-screenshots/*.png` +
 `run/clientUiTest/uitest-results.json` (scenario id → `"ok"` / `"fail: ..."`), then **exits on its own**
 (verified full run ≈ 6-7 min cold including the build, ~3 min in-world, zero leftover
-processes). A green 1.21.10 run records 44 results: the 42 Tinkers scenarios, the Mantle self-check
-`mantle:input_isolation` and `mantle:suite_setup` (below).
+processes). A green 1.21.10 run records 45 results: the 42 Tinkers scenarios, the Mantle self-checks
+`mantle:input_isolation` and `mantle:progress_hidden`, and `mantle:suite_setup` (below).
 
 > **Input isolation.** While the suite runs, the GLFW mouse, keyboard and focus callbacks are swapped for ones that drop the
 > events (restored at the end), so moving the mouse over the window or typing cannot change a capture; the game sees an
 > inactive window, the cursor is never grabbed, pause on lost focus is off meanwhile, and each scenario starts with the game's
 > mouse at the window center. The self-check `mantle:input_isolation` feeds fake OS events through the installed callbacks and
 > fails if any reached the game.
+
+> **Progress.** A thin XP-colored bar on the left edge fills up as scenarios finish (with an `n/N` label), and the window title
+> reads `uitest n/N - <scenario id>`. The suite hides the bar from the tick before each capture and captures only a frame
+> rendered without it (the capture fails otherwise); a scenario's `close()` runs in the capture's tick, so its render target
+> reads see the same clean frame. The self-check `mantle:progress_hidden` checks the left strip of a solid screen, read in
+> `close()` and in the written PNG, pixel by pixel, after a control read that shows the bar.
 
 > **The task fails on any failing result (since M5).** The client always exits 0, so `runClientUiTest` deletes
 > `uitest-results.json` before launching and reads it after the client exits: it fails (`BUILD FAILED`, listing each

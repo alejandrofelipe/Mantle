@@ -70,6 +70,12 @@ public record UiTestContext(Minecraft mc) {
     setMouse(guiX * window.getScreenWidth() / window.getGuiScaledWidth(), guiY * window.getScreenHeight() / window.getGuiScaledHeight());
   }
 
+  /** Moves the mouse to the window center, where each scenario starts; suite internal (the OS cursor is isolated, see UiTestInput) */
+  void centerMouse() {
+    Window window = mc.getWindow();
+    setMouse(window.getScreenWidth() / 2.0, window.getScreenHeight() / 2.0);
+  }
+
   private void setMouse(double x, double y) {
     try {
       MouseFields.X.setDouble(mc.mouseHandler, x);
@@ -79,19 +85,20 @@ public record UiTestContext(Minecraft mc) {
     }
   }
 
+  /** Accessible declared field, failing with the owner and name when it is missing */
+  static Field field(Class<?> owner, String name) {
+    try {
+      Field field = owner.getDeclaredField(name);
+      field.setAccessible(true);
+      return field;
+    } catch (ReflectiveOperationException e) {
+      throw new IllegalStateException("uitest: " + owner.getSimpleName() + " has no field " + name, e);
+    }
+  }
+
   /** {@link MouseHandler} position fields, resolved once on first use (scenarios may park the mouse every tick). */
   private static final class MouseFields {
-    private static final Field X = field("xpos");
-    private static final Field Y = field("ypos");
-
-    private static Field field(String name) {
-      try {
-        Field field = MouseHandler.class.getDeclaredField(name);
-        field.setAccessible(true);
-        return field;
-      } catch (ReflectiveOperationException e) {
-        throw new IllegalStateException("uitest: MouseHandler has no field " + name, e);
-      }
-    }
+    private static final Field X = field(MouseHandler.class, "xpos");
+    private static final Field Y = field(MouseHandler.class, "ypos");
   }
 }

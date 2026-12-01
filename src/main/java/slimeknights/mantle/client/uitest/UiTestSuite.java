@@ -3,6 +3,7 @@ package slimeknights.mantle.client.uitest;
 import com.google.gson.GsonBuilder;
 import com.mojang.blaze3d.platform.NativeImage;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.AccessibilityOnboardingScreen;
 import net.minecraft.client.tutorial.TutorialSteps;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.common.NeoForge;
@@ -41,6 +42,8 @@ public class UiTestSuite {
   private int phaseTicks = 0;
   private int scenarioTicks = 0;
   private int suiteTicks = 0;
+  /** Whether the first-launch accessibility onboarding screen was seen (logged once) */
+  private boolean onboardingSkipped = false;
   private int index = 0;
   private List<UiTestScenario> scenarios;
   private File outputDir;
@@ -89,6 +92,15 @@ public class UiTestSuite {
           }
         } else {
           phaseTicks = 0; // only count ticks while actually in-world at the title-free screen
+          // a fresh run dir (options.txt without onboardAccessibility:false) opens the first-launch accessibility screen
+          // before quick play; its Continue button is onClose(): fade out, mark onboarding finished, go on to the world
+          if (mc.screen instanceof AccessibilityOnboardingScreen onboardingScreen) {
+            if (!onboardingSkipped) {
+              onboardingSkipped = true;
+              Mantle.logger.info("uitest: skipping the first-launch accessibility onboarding screen");
+            }
+            onboardingScreen.onClose();
+          }
         }
       }
       case PREPARE_SETTLE -> {

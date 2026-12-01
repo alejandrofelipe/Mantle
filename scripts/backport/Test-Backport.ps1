@@ -104,6 +104,7 @@ try {
   $r = Invoke-Tool @('-Source', $src, '-Commits', $all, '-Worktree', $wt)
   Assert-True 'rerun after resolving: exit 0, c2 present (adapted), c6 picked identical' ($r.Code -eq 0 -and $r.Out -match "$($c2.Substring(0,10)) present \(adapted\)" -and $r.Out -match "$($c6.Substring(0,10)) identical" -and $r.Out -match "$($c1.Substring(0,10)) present") $r.Out
   Assert-True 'rerun after resolving: tier of the new range and completeness printed' ($r.Out -match 'tier of [0-9a-f]{10}\.\.[0-9a-f]{10}: T4' -and $r.Out -match 'every commit is on the line') $r.Out
+  Assert-True 'after the picks: the note that a clean pick is not a compile (build of the tier)' ($r.Out -match 'clean pick .* is a textual merge, not a compile' -and $r.Out -match 'the tier''s build proves it') $r.Out
 
   # --- second line by -Lines: the same conflict, replayed by rerere, then -AbortOnConflict ---
   Invoke-Git $src worktree add --quiet $wt2 line2 | Out-Null

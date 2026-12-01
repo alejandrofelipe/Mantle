@@ -17,11 +17,15 @@ pwsh -NoProfile -File "...\Invoke-Backport.ps1" -Source "...\tinkers" -Commits 9
 | `present` | already on the line with the same patch id (`git cherry <line> <c> <c>^` marks it `-`); skipped |
 | `present (adapted)` | on the line through a `(cherry picked from commit <c>)` trailer but with another patch id (resolved by hand when it was picked); skipped |
 | `identical` | clean pick, same patch id, and every file the commit touches now equals the source commit's blob |
-| `same patch` | clean pick, same patch id, a touched file differs elsewhere between the lines |
+| `same patch` | clean pick, same patch id, a touched file differs elsewhere between the lines (it may still not compile, see below) |
 | `adapted` | clean pick whose patch id changed (the 3-way merge altered a hunk) |
 | `present (empty)` | the pick came out empty (the line already has the change in another form); `--skip`ped |
 | `conflict` | the run stops here (`-DryRun`: predicted, and the simulation goes on) |
 
+- **Clean is not compiled:** the classes describe the text of the merge, not the build. A `same patch` (or even `identical`)
+  pick can still fail to compile on the line: in the 1.21.1 pilot a `same patch` pick lost an import the line's file did not
+  have. Every pick range still needs the `build` of its tier (T1 and up; the script prints this after the picks), and a
+  line-specific fix goes in its own `fix(<line>): adapt …` commit.
 - **Dry run:** `-DryRun` classifies **every** commit of every line and does not stop at a predicted conflict: the simulation
   continues without the conflicting commit, so a later commit that touches one of its files is marked "touches <file> of an
   earlier predicted conflict" (its class may change once the conflict is resolved). A line with a predicted conflict prints

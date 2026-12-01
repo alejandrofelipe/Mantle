@@ -281,6 +281,7 @@ foreach ($t in $targets) {
     continue
   }
   if ($head -ne $base -and -not $stopped) {
+    Write-Host '  note: a clean pick (identical / same patch / adapted) is a textual merge, not a compile: same patch can still miss an import or a symbol the line lacks; the tier''s build proves it'
     if ($DryRun) {
       Write-Host "  tier: run Get-VerificationTier on the line after the picks (simulated head $($head.Substring(0, 10)) is not a branch)"
       $json = & (Get-Process -Id $PID).Path -NoProfile -NonInteractive -File $classifier -Repo $dir -Range "$base..$head" -Json 2>$null

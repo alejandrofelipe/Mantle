@@ -384,6 +384,10 @@ The suite verifies this before the first scenario and records it as `"mantle:sui
 (`"ok"` or `"fail: ..."`). A scenario that needs a mob tags it with `UiTestSuite.ALLOW_MOB_TAG`
 (`mantle_uitest_allow_mob`, e.g. `mob.addTag(...)` or `Tags:["mantle_uitest_allow_mob"]` in `/summon`) before spawning.
 
+> **Startup screens.** The suite closes the first-launch accessibility onboarding screen (a fresh run dir or worktree whose
+> `options.txt` lacks `onboardAccessibility:false`) through its Continue path and goes on to the world; the log says
+> `uitest: skipping the first-launch accessibility onboarding screen`.
+
 > **Result-reading rule.** A `FATAL` `Error executing task` line in the log overrides an `"ok"` in
 > `uitest-results.json` — server-thread scenario guards log there instead of failing the recorded result,
 > so check the log even when the JSON looks clean.

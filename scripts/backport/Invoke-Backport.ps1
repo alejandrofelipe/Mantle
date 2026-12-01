@@ -17,10 +17,12 @@
       the same commit list after `git cherry-pick --continue` is safe: the picked commits are recognised as present.
   After a line's picks, Get-VerificationTier.ps1 classifies <old head>..HEAD and the tier, the carry-forward verdict and the
   Invoke-Battery line are printed. -DryRun simulates the picks with `git merge-tree --write-tree` (no ref, index or file of
-  the worktree changes) and stops at the first predicted conflict.
+  the worktree changes) and classifies every commit of every line without stopping: a predicted conflict is reported and the
+  simulation goes on without that commit (a later commit touching one of its files is marked, its class may change once the
+  conflict is resolved); the tier is left to the real run on a line with a predicted conflict.
 
-  Exit codes: 0 done, 3 stopped at a conflict, 2 usage or precondition error (dirty worktree, pick in progress, unknown
-  line), 1 unexpected git failure.
+  Exit codes: 0 done, 3 stopped at a conflict (dry run: at least one conflict predicted), 2 usage or precondition error
+  (dirty worktree, pick in progress, unknown line), 1 unexpected git failure.
 
 .PARAMETER Commits
   Source commits in order: shas, or ranges A..B (expanded oldest first, merges refused). Comma-separated strings work.
@@ -186,6 +188,7 @@ foreach ($t in $targets) {
   $base = "$(Invoke-GitText $dir rev-parse HEAD)".Trim()
   $head = $base
   $stopped = $false
+  $conflictFiles = New-Object System.Collections.Generic.HashSet[string]
 
   foreach ($c in $list) {
     $short = $c.Substring(0, 10)
@@ -199,6 +202,13 @@ foreach ($t in $targets) {
     }
 
     if ($DryRun) {
+      # a predicted conflict does not stop the dry run: the simulated head stays without that commit, so a later commit that
+      # touches one of its files is classified against a state the real run will not have (marked in the row)
+      $caveat = ''
+      if ($conflictFiles.Count) {
+        $shared = @(& git -C $dir diff-tree --no-commit-id --name-only -r --no-renames $c | Where-Object { $conflictFiles.Contains("$_") })
+        if ($shared.Count) { $caveat = " (touches $($shared -join ', ') of an earlier predicted conflict: may change once it is resolved)" }
+      }
       $merged = @(& git -C $dir merge-tree --write-tree --name-only --merge-base="$c^" $head $c 2>&1)
       $code = $LASTEXITCODE
       if ($code -eq 0) {
@@ -211,16 +221,17 @@ foreach ($t in $targets) {
           $row.Class = Get-PickClass $dir $c $sim; $row.Result = 'would pick'
           $head = $sim
         }
-        $table.Add([pscustomobject]$row); Write-Host ("  {0} {1,-18} {2}" -f $short, $row.Class, $row.Subject)
+        $row.Result += $caveat
+        $table.Add([pscustomobject]$row); Write-Host ("  {0} {1,-18} {2}{3}" -f $short, $row.Class, $row.Subject, $caveat)
         continue
       }
       if ($code -eq 1) {
         $files = @($merged | Select-Object -Skip 1 | ForEach-Object { "$_".Trim() } | Where-Object { $_ -and $_ -notmatch '^(Auto-merging|CONFLICT)' })
-        $row.Class = 'conflict'; $row.Result = 'would stop'
+        $row.Class = 'conflict'; $row.Result = "would stop$caveat"
         $table.Add([pscustomobject]$row)
-        Write-Host ("  {0} {1,-18} {2}" -f $short, 'CONFLICT predicted', $row.Subject)
-        foreach ($f in $files) { Write-Host "    $f" }
-        $stopped = $true; break
+        Write-Host ("  {0} {1,-18} {2}{3}" -f $short, 'CONFLICT predicted', $row.Subject, $caveat)
+        foreach ($f in $files) { Write-Host "    $f"; [void]$conflictFiles.Add($f) }
+        continue
       }
       throw "git merge-tree failed for ${short}: $($merged | Out-String)"
     }
@@ -263,6 +274,12 @@ foreach ($t in $targets) {
   }
 
   if (-not $DryRun -and -not $stopped -and (Test-InProgress $dir)) { Write-Host "warning: $($t.Line) still has a sequencer state; clear it (git cherry-pick --quit)" }
+  $predicted = @($table | Where-Object { $_.Line -eq $t.Line -and $_.Class -eq 'conflict' })
+  if ($DryRun -and $predicted.Count) {
+    Write-Host "  $($predicted.Count) predicted conflict(s): the real run stops at the first ($($predicted[0].Commit)); the tier is printed by the real run once they are resolved"
+    $exitCode = 3
+    continue
+  }
   if ($head -ne $base -and -not $stopped) {
     if ($DryRun) {
       Write-Host "  tier: run Get-VerificationTier on the line after the picks (simulated head $($head.Substring(0, 10)) is not a branch)"

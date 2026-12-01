@@ -1005,7 +1005,8 @@ released in the same pass gets no T4 until its release. `scripts/backport/Invoke
 (`git cherry-pick -x` with rerere, in order, one line worktree after the other), classifies each commit (present / present
 adapted / identical / same patch / adapted / empty), stops at the first conflict with its files and hunks (the pick is left in
 progress; rerun the same command after `git cherry-pick --continue`), and prints each line's tier; `-DryRun` simulates with
-`git merge-tree` without touching the worktrees.
+`git merge-tree` without touching the worktrees and classifies every commit of every line, predicted conflicts included,
+without stopping (a commit touching a file of an earlier predicted conflict is marked: its class may change once it is resolved).
 
 ## Review findings
 

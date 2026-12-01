@@ -5,7 +5,8 @@
 .DESCRIPTION
   Source commits on main: c1 identical pick, c3 already on the line (picked with -x before), c4 same patch (the file differs
   elsewhere on the line), c5 empty pick (the line already has the content through another commit), c2 conflicting with a
-  line-specific edit, c6 after the conflict. Checks the dry run (no change to the worktree), the real run (stop at c2 with
+  line-specific edit, c6 after the conflict, c7 in the conflicted file but apart from it. Checks the dry run (every commit
+  classified past the predicted conflict, c7 marked, a second line not stopped, no change to the worktree), the real run (stop at c2 with
   the pick in progress), the precondition refusal, the rerun after resolving (c2 present as adapted, c6 picked, tier
   printed), a second line resolved by -Lines whose identical conflict rerere replays, -AbortOnConflict, and usage errors.
   Exits 0 when every case passes, 1 otherwise.
@@ -61,7 +62,8 @@ try {
   Set-Lines $src 'e.txt' @('X', 'Y'); $c5 = Save-Commit $src 'c5: the line has it another way'
   Edit-Line $src 'b.txt' 4 'b changed on main'; $c2 = Save-Commit $src 'c2: conflicts on the line'
   Set-Lines $src 'c.txt' @('new file'); $c6 = Save-Commit $src 'c6: after the conflict'
-  $all = "$c1,$c3,$c4,$c5,$c2,$c6"
+  Edit-Line $src 'b.txt' 9 'b end changed on main'; $c7 = Save-Commit $src 'c7: same file as the conflict, apart'
+  $all = "$c1,$c3,$c4,$c5,$c2,$c6,$c7"
 
   # the release line: line-specific edits, then c3 picked with -x
   Invoke-Git $src worktree add --quiet $wt line | Out-Null
@@ -77,7 +79,9 @@ try {
   $r = Invoke-Tool @('-Source', $src, '-Commits', $all, '-Worktree', $wt, '-DryRun')
   Assert-True 'dry run: exit 3 at the predicted conflict' ($r.Code -eq 3 -and $r.Out -match 'CONFLICT predicted' -and $r.Out -match 'b\.txt') $r.Out
   Assert-True 'dry run: classes identical / present / same patch / present (empty)' ($r.Out -match "$($c1.Substring(0,10)) identical" -and $r.Out -match "$($c3.Substring(0,10)) present" -and $r.Out -match "$($c4.Substring(0,10)) same patch" -and $r.Out -match "$($c5.Substring(0,10)) present \(empty\)") $r.Out
-  Assert-True 'dry run: the worktree is untouched' ("$(Invoke-Git $wt rev-parse HEAD)".Trim() -eq $lineHead -and -not (& git -C $wt status --porcelain) -and -not (Test-PickInProgress $wt)) ''
+  Assert-True 'dry run: does not stop at the conflict, c6 and c7 classified after it' ($r.Out -match "$($c6.Substring(0,10)) identical" -and $r.Out -match "$($c7.Substring(0,10)) same patch" -and $r.Out -match '1 predicted conflict\(s\): the real run stops at the first') $r.Out
+  Assert-True 'dry run: c7 marked as touching the conflicted b.txt, c6 not; no tier on a line with a conflict' ($r.Out -match "$($c7.Substring(0,10)) same patch\s+c7: [^\r\n]*touches b\.txt of an earlier predicted conflict" -and $r.Out -notmatch "$($c6.Substring(0,10)) identical\s+c6: [^\r\n]*touches" -and $r.Out -notmatch 'tier of') $r.Out
+  Assert-True 'dry run: the worktree is untouched'("$(Invoke-Git $wt rev-parse HEAD)".Trim() -eq $lineHead -and -not (& git -C $wt status --porcelain) -and -not (Test-PickInProgress $wt)) ''
 
   # --- real run: stops at c2 ---
   $r = Invoke-Tool @('-Source', $src, '-Commits', $all, '-Worktree', $wt)
@@ -104,6 +108,8 @@ try {
   # --- second line by -Lines: the same conflict, replayed by rerere, then -AbortOnConflict ---
   Invoke-Git $src worktree add --quiet $wt2 line2 | Out-Null
   $before = "$(Invoke-Git $wt2 rev-parse HEAD)".Trim()
+  $r = Invoke-Tool @('-Source', $src, '-Commits', $all, '-Worktree', "$wt2,$wt", '-DryRun')
+  Assert-True 'dry run over two lines: the conflict on the first does not stop the second' ($r.Code -eq 3 -and $r.Out -match "=== line2 " -and $r.Out -match "=== line " -and $r.Out -match 'nothing new on this line') $r.Out
   $r = Invoke-Tool @('-Source', $src, '-Commits', $all, '-Lines', 'line2', '-AbortOnConflict')
   Assert-True '-Lines maps the branch to its worktree; rerere replays the recorded resolution' ($r.Code -eq 3 -and $r.Out -match [regex]::Escape($wt2) -and $r.Out -match 'rerere replayed') $r.Out
   Assert-True '-AbortOnConflict: no pick in progress, clean tree, c1 and c4 kept' (-not (Test-PickInProgress $wt2) -and -not (& git -C $wt2 status --porcelain --untracked-files=no) -and @(Invoke-Git $wt2 rev-list "$before..HEAD").Count -eq 2) $r.Out

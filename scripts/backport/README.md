@@ -6,7 +6,7 @@ source commits onto one or more release-line worktrees with `git cherry-pick -x`
 conflict with a report, and prints the tier each line needs (through `Get-VerificationTier.ps1`).
 
 ```powershell
-# what would happen (git merge-tree simulation: no ref, index or file of the worktrees changes)
+# what would happen (git merge-tree simulation: no ref, index or file of the worktrees changes; classifies every commit)
 pwsh -NoProfile -File "C:\Users\aleja\DEV\New Tinkers\repo\scripts\backport\Invoke-Backport.ps1" -Source "C:\Users\aleja\DEV\New Tinkers\tinkers" -Commits 98b4de0535..fc5d164c9e -Lines 1.21.11,1.21.10 -DryRun
 # pick for real (lines = branch names mapped to their worktrees; or -Worktree <dir>)
 pwsh -NoProfile -File "...\Invoke-Backport.ps1" -Source "...\tinkers" -Commits 98b4de0535..fc5d164c9e -Lines 1.21.11
@@ -20,7 +20,13 @@ pwsh -NoProfile -File "...\Invoke-Backport.ps1" -Source "...\tinkers" -Commits 9
 | `same patch` | clean pick, same patch id, a touched file differs elsewhere between the lines |
 | `adapted` | clean pick whose patch id changed (the 3-way merge altered a hunk) |
 | `present (empty)` | the pick came out empty (the line already has the change in another form); `--skip`ped |
-| `conflict` | the run stops here |
+| `conflict` | the run stops here (`-DryRun`: predicted, and the simulation goes on) |
+
+- **Dry run:** `-DryRun` classifies **every** commit of every line and does not stop at a predicted conflict: the simulation
+  continues without the conflicting commit, so a later commit that touches one of its files is marked "touches <file> of an
+  earlier predicted conflict" (its class may change once the conflict is resolved). A line with a predicted conflict prints
+  how many and the one the real run will stop at, and no tier (the real run prints it after the resolution). Exit `3` when any
+  conflict is predicted. Only the real run stops at the first conflict.
 
 - **Order and cascade:** commits are picked in the given order (a range `A..B` expands oldest first; merges are refused).
   Pick from the nearest already-adapted line when cascading (COMMANDS.md "Backport lines"); the trailer then names the
@@ -38,7 +44,8 @@ pwsh -NoProfile -File "...\Invoke-Backport.ps1" -Source "...\tinkers" -Commits 9
   are only identical for the strategy's purpose once `runData` (+ `runServerData`) leaves the tree clean on that line.
 - Exit codes: `0` done, `3` stopped at a conflict, `2` usage or precondition error, `1` unexpected git failure.
 - **Self-test:** `Test-Backport.ps1` builds a throwaway repo with a source branch and two line worktrees and checks the dry
-  run, the stop at a conflict (pick left in progress, hunk printed), the refusal while it is in progress, the rerun after the
+  run (every commit classified past a predicted conflict, the commit touching its file marked, a second line not stopped), the
+  stop at a conflict (pick left in progress, hunk printed), the refusal while it is in progress, the rerun after the
   resolution (adapted + identical + tier + completeness), rerere replaying the same conflict on a second line reached by
   `-Lines`, `-AbortOnConflict`, and usage errors.
 

@@ -93,7 +93,13 @@ if ($Tier -ge 1) {
 $wantDatagen = $Tier -eq 4 -or ($Tier -eq 2 -and $Datagen)
 if ($wantDatagen) {
   Add-Gradle 'runData' $Repo @('runData') 'datagen'
-  Add-Gradle 'runServerData' $Repo @('runServerData') 'datagen'
+  # runServerData exists where the build declares a serverData run (1.21.4+; the 1.21.1 line has a single data run)
+  $repoGradle = Join-Path $Repo 'build.gradle'
+  if (-not (Test-Path -LiteralPath $repoGradle) -or (Select-String -LiteralPath $repoGradle -Pattern '^\s*serverData\s*\{' -Quiet)) {
+    Add-Gradle 'runServerData' $Repo @('runServerData') 'datagen'
+  } else {
+    Write-Host "note: this line has no runServerData task (no serverData run in $repoGradle): runData alone regenerates everything"
+  }
   $steps.Add([pscustomobject]@{ Name = 'golden diff'; Dir = $Repo; Args = @(); Kind = 'golden' })
 }
 if ($Tier -ge 3 -or ($Tier -eq 2 -and $GameTest)) { Add-Gradle 'runGameTestServer' $Tinkers @('runGameTestServer') 'gametest' }

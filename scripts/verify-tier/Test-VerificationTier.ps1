@@ -78,7 +78,7 @@ try {
   New-Repo $tinkers @{
     'gradle.properties' = "mod_version=1.0.0`nminecraft_version=26.2`nneoforge_version=26.2.0.95`nmantle_version=1.0`nmantle_range=[1.0,)`n"
     'README.md' = 'readme'
-    'build.gradle' = "runs {`n  clientUiTest {`n    if (project.hasProperty('uitestTags')) {`n      systemProperty 'mantle.uitest.tags', project.property('uitestTags')`n    }`n  }`n}`n"
+    'build.gradle' = "runs {`n  data {`n    runType 'clientData'`n  }`n  serverData {`n    runType 'serverData'`n  }`n  clientUiTest {`n    if (project.hasProperty('uitestTags')) {`n      systemProperty 'mantle.uitest.tags', project.property('uitestTags')`n    }`n  }`n}`n"
     "$T/TConstruct.java" = 'class TConstruct {}'
     "$T/client/uitest/TinkerUiTestScenarios.java" = (Get-Scenarios)
     "$T/gametest/FooGameTests.java" = "public class FooGameTests {`n  static void test() {`n    int x = 1;`n  }`n}`n"
@@ -87,10 +87,10 @@ try {
     'gradle.properties' = "mod_version=1.0.0`nminecraft_version=1.21.11`n"
     "$M/Mantle.java" = 'class Mantle {}'
   }
-  # a 1.21.x Tinkers line: its build passes -PuitestOnly only (no uitest tags before 26.1.2)
+  # a 1.21.1 Tinkers line: its build passes -PuitestOnly only (no uitest tags before 26.1.2) and has one data run
   New-Repo $tinkers121 @{
-    'gradle.properties' = "mod_version=1.0.0`nminecraft_version=1.21.11`n"
-    'build.gradle' = "runs {`n  clientUiTest {`n    if (project.hasProperty('uitestOnly')) {`n      systemProperty 'mantle.uitest.only', project.property('uitestOnly')`n    }`n  }`n}`n"
+    'gradle.properties' = "mod_version=1.0.0`nminecraft_version=1.21.1`n"
+    'build.gradle' = "runs {`n  data {`n    arguments.addAll '--all'`n  }`n  clientUiTest {`n    if (project.hasProperty('uitestOnly')) {`n      systemProperty 'mantle.uitest.only', project.property('uitestOnly')`n    }`n  }`n}`n"
     "$T/TConstruct.java" = 'class TConstruct {}'
   }
 
@@ -161,6 +161,11 @@ try {
   Test-Case '1.21.x line, runtime: slice as -PuitestOnly id tokens, -Only in the battery, note' $tinkers121 @{ "$T/smeltery/Foo.java" = 'x' } 3 { param($r) $c = $r.commands -join "`n"; if (-not $r.uitestTagsSupported -and $c -notmatch 'PuitestTags' -and $c -match '-PuitestOnly=<id tokens of the fluid,smoke scenarios>' -and $r.battery -notmatch '-Tags' -and $r.battery -match '-Only <id tokens of the fluid,smoke scenarios>' -and ($r.notes -join ' ') -match 'no uitest tags') { $true } else { "$($r.uitestTagsSupported) | $c | $($r.battery)" } }
   Test-Case '1.21.x line, changed scenario: alone + slice both as -PuitestOnly' $tinkers121 @{ "$T/client/uitest/FooScenarios.java" = 'x' } 2 { param($r) $c = $r.commands -join "`n"; if ($c -notmatch 'PuitestTags' -and $c -match '-PuitestOnly=<changed scenario ids>,<id tokens of the scenarios of their area>' -and $r.battery -match '-Only <changed scenario ids>' -and $r.battery -notmatch '-Tags') { $true } else { "$c | $($r.battery)" } }
   Test-Case 'Mantle 1.21.x without a Tinkers build.gradle: the MC version decides (no tags)' $mantle @{ "$M/client/book/Foo.java" = 'x' } 3 { param($r) if (-not $r.uitestTagsSupported -and $r.battery -match '-Only <id tokens of the book,smoke scenarios>' -and $r.battery -notmatch '-Tags') { $true } else { "$($r.uitestTagsSupported) $($r.battery)" } } @('-Tinkers', (Join-Path $root 'no-tinkers'))
+
+  # --- runServerData only where the build declares a serverData run (not on 1.21.1) ---
+  Test-Case '1.21.1 line, provider: runData without runServerData, note' $tinkers121 @{ "$T/tools/data/FooProvider.java" = 'x' } 2 { param($r) $c = $r.commands -join "`n"; if ($c -match ' runData' -and $c -notmatch 'runServerData' -and ($r.notes -join ' ') -match 'no runServerData task') { $true } else { "$c | $($r.notes)" } }
+  Test-Case '1.21.1 line, T4: runData without runServerData' $tinkers121 @{ 'build.gradle' = "runs {`n  data {`n  }`n}`n" } 4 { param($r) $c = $r.commands -join "`n"; if ($c -match ' runData' -and $c -notmatch 'runServerData') { $true } else { $c } }
+  Test-Case 'serverData run declared: runServerData kept' $tinkers @{ "$T/tools/data/BarProvider.java" = 'x' } 2 { param($r) $c = $r.commands -join "`n"; if ($c -match 'runServerData' -and ($r.notes -join ' ') -notmatch 'no runServerData') { $true } else { $c } }
 
   # --- range forms and usage errors ---
   New-Case $tinkers @{ 'src/test/java/BarTest.java' = 'x' }

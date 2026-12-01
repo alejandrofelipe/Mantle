@@ -194,6 +194,14 @@ exit /b 1
   Assert-True 'no uitest tags: a T3 without -Only => exit 2 asking for -Only' ($d.Code -eq 2 -and $d.Out -match 'no uitest tags' -and $d.Out -match '-Only' -and $d.Out -notmatch 'Plan:') $d.Out
   $d = Invoke-Battery-Child @('-Repo', $tinkers, '-Tier', '4', '-Vulkan', '-DryRun')
   Assert-True 'no uitest tags: -Vulkan (a tag slice) => exit 2' ($d.Code -eq 2 -and $d.Out -match 'Vulkan') $d.Out
+  # runServerData only where the build declares a serverData run (the 1.21.1 build above has none)
+  $d = Invoke-Battery-Child @('-Repo', $tinkers, '-Tier', '2', '-Datagen', '-DryRun')
+  Assert-True 'no serverData run: -Datagen plans runData + golden diff, no runServerData, note' ($d.Code -eq 0 -and $d.Out -match '\. runData ' -and $d.Out -match 'golden diff' -and $d.Out -notmatch '\. runServerData' -and $d.Out -match 'no runServerData task') $d.Out
+  $d = Invoke-Battery-Child @('-Repo', $tinkers, '-Tier', '4', '-DryRun')
+  Assert-True 'no serverData run: T4 without runServerData' ($d.Code -eq 0 -and $d.Out -match '\. runData ' -and $d.Out -notmatch '\. runServerData') $d.Out
+  Set-Content $buildGradle "runs {`n  data {`n  }`n  serverData {`n  }`n}"
+  $d = Invoke-Battery-Child @('-Repo', $tinkers, '-Tier', '2', '-Datagen', '-DryRun')
+  Assert-True 'serverData run declared: runServerData planned' ($d.Code -eq 0 -and $d.Out -match '\. runServerData' -and $d.Out -notmatch 'no runServerData task') $d.Out
   Remove-Item -LiteralPath $buildGradle
 
   # --- real runs on the fake pair ------------------------------------------------------------------------------------------------

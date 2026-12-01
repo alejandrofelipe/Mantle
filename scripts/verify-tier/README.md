@@ -29,6 +29,8 @@ pwsh -NoProfile -File "...\Get-VerificationTier.ps1" -Repo "...\tinkers" -Range 
 - **Datagen:** the script cannot see whether a provider regenerates byte-identical output. DATAGEN reports T2 with the
   `runData` + `runServerData` + golden diff requirement; `-DatagenIdentical` (after the caller verified it) makes it T1 and
   carry-forward eligible. A changed public provider (`library/**`, Mantle) also asks for a unit test of the changed branch.
+  `runServerData` is printed only when the checkout's `build.gradle` declares a `serverData` run (1.21.4+); on the 1.21.1
+  line (one `data` run) the commands keep `runData` alone, with a `note:`.
 - **Mantle ranges** add the Tinkers `build` (Mantle's unit tests live in the Tinkers suite) and run the suites in the Tinkers
   checkout (`-Tinkers`, default the sibling `..\tinkers`).
 - **GEN-CLIENT / GEN-SERVER** report exit code 2 with the label `T2/T3`: their proof (render slice / full gametest) is the

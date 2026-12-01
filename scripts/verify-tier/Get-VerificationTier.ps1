@@ -101,6 +101,9 @@ $javaHome = if ($mcVersion -like '1.*') { 'C:\Users\aleja\scoop\apps\temurin21-j
 # line ignores -PuitestTags and runs the whole suite, so its slices are given as -PuitestOnly id tokens
 $tinkersGradle = Join-Path $Tinkers 'build.gradle'
 $uitestTagsSupported = if (Test-Path -LiteralPath $tinkersGradle) { [bool](Select-String -LiteralPath $tinkersGradle -SimpleMatch 'mantle.uitest.tags' -Quiet) } else { $mcVersion -notlike '1.*' }
+# runServerData exists where the build declares a serverData run (1.21.4+; the 1.21.1 line has a single data run)
+$repoGradle = Join-Path $Repo 'build.gradle'
+$hasServerData = -not (Test-Path -LiteralPath $repoGradle) -or [bool](Select-String -LiteralPath $repoGradle -Pattern '^\s*serverData\s*\{' -Quiet)
 
 function Test-VersionAtLeast([string]$version, [string]$minimum) {
   $a = [int[]]@(($version -split '[^0-9]+') | Where-Object { $_ } | ForEach-Object { [int]$_ })
@@ -236,9 +239,12 @@ if ($tier -ge 1 -or $keys.Contains('build')) {
   $commands.Add((Format-Gradle $Repo 'build'))
   if ($layout -eq 'mantle') { $commands.Add((Format-Gradle $Tinkers 'build')) }
 }
+if (($full -or $keys.Contains('datagen')) -and -not $hasServerData) {
+  $notes.Add("this line has no runServerData task (no serverData run in $repoGradle): runData alone regenerates everything")
+}
 if ($full) {
   $commands.Add((Format-Gradle $Repo 'runData'))
-  $commands.Add((Format-Gradle $Repo 'runServerData'))
+  if ($hasServerData) { $commands.Add((Format-Gradle $Repo 'runServerData')) }
   $commands.Add("pwsh -NoProfile -File `"$(Join-Path (Split-Path $PSScriptRoot -Parent) 'verify-generated\Test-GeneratedUnchanged.ps1')`" -Repo `"$Repo`"")
   $commands.Add((Format-Gradle $Tinkers 'runGameTestServer'))
   $commands.Add((Format-Gradle $Tinkers 'runClientUiTest'))
@@ -249,7 +255,7 @@ if ($full) {
 } else {
   if ($keys.Contains('datagen')) {
     $commands.Add((Format-Gradle $Repo 'runData'))
-    $commands.Add((Format-Gradle $Repo 'runServerData'))
+    if ($hasServerData) { $commands.Add((Format-Gradle $Repo 'runServerData')) }
     $commands.Add("pwsh -NoProfile -File `"$(Join-Path (Split-Path $PSScriptRoot -Parent) 'verify-generated\Test-GeneratedUnchanged.ps1')`" -Repo `"$Repo`"")
   }
   if ($keys.Contains('gametest')) { $commands.Add((Format-Gradle $Tinkers 'runGameTestServer')) }

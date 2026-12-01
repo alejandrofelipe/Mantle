@@ -24,6 +24,9 @@ pwsh -NoProfile -File "...\Invoke-Battery.ps1" -Repo "...\tinkers" -Tier 4
 | T3 | `build` + `runGameTestServer` [+ uitest `-Only` alone] + uitest `-Tags` + `smoke` |
 | T4 | `build` + `runData` + `runServerData` + golden diff + `runGameTestServer` + full `runClientUiTest` [+ Vulkan slice `render,fluid,book,smoke` with `-Vulkan`] + the jar's `neoforge.mods.toml` version lines; prints the manual remainder (PNG sample review, `mantle_range` against the Mantle tag) |
 
+- **`runServerData` only where it exists:** planned when the checkout's `build.gradle` declares a `serverData` run (1.21.4+,
+  i.e. the `1.21.3` branch and newer); the 1.21.1 line has a single `data` run, so there `-Datagen` / T4 run `runData` + the
+  golden diff and print a note.
 - **Lines without uitest tags** (1.21.1 … 1.21.11; detected from the Tinkers `build.gradle`: does it pass
   `mantle.uitest.tags`? Without a `build.gradle`, `minecraft_version` `1.*` = no tags): `-PuitestTags` is never passed there
   (the line would ignore it and run the whole suite). A T2/T3 slice (`-Tags`, and T3's implicit `smoke`) needs the scenario id
@@ -68,4 +71,4 @@ pwsh -NoProfile -File "...\Invoke-Battery.ps1" -Repo "...\tinkers" -Tier 4
   and both layouts, and full runs against a fake checkout pair whose `gradlew.bat` only copies fixture outputs (red uitest
   with predecessors, environment and framework failures, client-log hits turning a Gradle-green T2 slice and T4 red, a green
   T4 on a clean client log with an orphan to sweep, the dirty-tree rule, the leftover refusal), and the plans of a line
-  with and without uitest tags.
+  with and without uitest tags and with and without a `serverData` run.

@@ -981,7 +981,9 @@ Every slice also includes `smoke`.
 know `-PuitestOnly` and silently run the **whole suite** when given `-PuitestTags`. There a slice is a list of scenario id
 tokens: `Get-VerificationTier` prints `-PuitestOnly=<id tokens of the <tags> scenarios>` (and `-Only` in the battery line)
 for such a line, and `Invoke-Battery` never passes `-PuitestTags` to it (a slice without `-Only` is refused). Both detect the
-line from the Tinkers `build.gradle` (`mantle.uitest.tags`).
+line from the Tinkers `build.gradle` (`mantle.uitest.tags`). Likewise `runServerData` exists only where `build.gradle`
+declares a `serverData` run (1.21.4+, branch `1.21.3` and newer, both repositories); on 1.21.1 both scripts keep `runData`
+alone and print a note.
 
 ### When each tier runs
 

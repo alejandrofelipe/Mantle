@@ -1,5 +1,6 @@
 package slimeknights.mantle.client.uitest;
 
+import com.mojang.blaze3d.platform.Window;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.MouseHandler;
 import net.minecraft.client.player.LocalPlayer;
@@ -55,27 +56,38 @@ public record UiTestContext(Minecraft mc) {
    * moving the OS cursor, which GLFW ignores while the window is unfocused.
    */
   public void parkMouse() {
+    setMouse(0, 0);
+  }
+
+  /** Moves the mouse to the window center, where each scenario starts; suite internal (the OS cursor is isolated, see UiTestInput) */
+  void centerMouse() {
+    Window window = mc.getWindow();
+    setMouse(window.getScreenWidth() / 2.0, window.getScreenHeight() / 2.0);
+  }
+
+  private void setMouse(double x, double y) {
     try {
-      MouseFields.X.setDouble(mc.mouseHandler, 0);
-      MouseFields.Y.setDouble(mc.mouseHandler, 0);
+      MouseFields.X.setDouble(mc.mouseHandler, x);
+      MouseFields.Y.setDouble(mc.mouseHandler, y);
     } catch (IllegalAccessException e) {
-      throw new IllegalStateException("uitest: failed to park the mouse", e);
+      throw new IllegalStateException("uitest: failed to move the mouse", e);
+    }
+  }
+
+  /** Accessible declared field, failing with the owner and name when it is missing */
+  static Field field(Class<?> owner, String name) {
+    try {
+      Field field = owner.getDeclaredField(name);
+      field.setAccessible(true);
+      return field;
+    } catch (ReflectiveOperationException e) {
+      throw new IllegalStateException("uitest: " + owner.getSimpleName() + " has no field " + name, e);
     }
   }
 
   /** {@link MouseHandler} position fields, resolved once on first use (scenarios may park the mouse every tick). */
   private static final class MouseFields {
-    private static final Field X = field("xpos");
-    private static final Field Y = field("ypos");
-
-    private static Field field(String name) {
-      try {
-        Field field = MouseHandler.class.getDeclaredField(name);
-        field.setAccessible(true);
-        return field;
-      } catch (ReflectiveOperationException e) {
-        throw new IllegalStateException("uitest: MouseHandler has no field " + name, e);
-      }
-    }
+    private static final Field X = field(MouseHandler.class, "xpos");
+    private static final Field Y = field(MouseHandler.class, "ypos");
   }
 }

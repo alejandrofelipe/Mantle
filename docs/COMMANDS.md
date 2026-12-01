@@ -307,6 +307,11 @@ processes).
 > reads see the same clean frame. The self-check `mantle:progress_hidden` checks the left strip of a solid screen, read in
 > `close()` and in the written PNG, pixel by pixel, after a control read that shows the bar.
 
+> **Modifier keys.** Shift, Ctrl and Alt are polled from the GLFW key state (`Screen#hasShiftDown`...), past the isolated
+> callbacks. While one is held over the window the scenario clock stops (logged once per hold), a due capture moves back to the
+> tick before it and, with the progress bar shown on the held frames, waits for a frame rendered after the release. The suite
+> timeout keeps running and names the hold.
+
 > **Startup screens.** The suite closes the first-launch accessibility onboarding screen (a fresh run dir or worktree whose
 > `options.txt` lacks `onboardAccessibility:false`) through its Continue path and goes on to the world; the log says
 > `uitest: skipping the first-launch accessibility onboarding screen`.

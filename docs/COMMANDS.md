@@ -458,7 +458,7 @@ $env:JAVA_HOME = "C:\Users\aleja\scoop\apps\temurin21-jdk\current"; & "C:\Users\
 ```
 
 Boots a real client straight into the committed superflat world `UITest` (`--quickPlaySingleplayer`,
-1280×720, `-Dmantle.uitest=true`), drives the 48 registered scenarios (`tinker_station`, `part_builder`,
+1280×720, `-Dmantle.uitest=true`), drives the 61 registered scenarios (`tinker_station`, `part_builder`,
 `crafting_station`, `smeltery`, `melter`, `casting_pour`, `book_materials_and_you`, `jei_melting_category`,
 `jei_item_list_cleanup`, `book_interior`, `station_reflow`, `station_collapsed`,
 `station_collapsed_overlay`, `extra_hearts`, `dynamic_block_models` — connected glass, a retextured table and a filled
@@ -477,11 +477,14 @@ with a carried stack), `jei_tank_clickable` / `jei_smeltery_tank_clickable` / `j
 `jei_smeltery_slot` (JEI mouse areas match the cursor), `jei_recipe_transfer` (transfer from a side-inventory chest) and
 `jei_category_tooltips` (no-GUI check of the JEI category tooltip lines), and since 1.21.11: `item_atlas_grid` (item
 icons across the blocks/items atlas split), `trimmed_armor` / `worn_armor` (worn Tinkers armor and trims, with pixel
-asserts), `jei_tinker_station_transfer` / `jei_tool_inventory_transfer` (JEI 27 transfers), and since the R3 pilot `smeltery_tank_world` (the in-world smeltery tank: a liquid below a gas, pixel asserts)), writes
+asserts), `jei_tinker_station_transfer` / `jei_tool_inventory_transfer` (JEI 27 transfers), and since the R3 pilot `smeltery_tank_world` (the in-world smeltery tank: a liquid below a gas, pixel asserts), and since the
+backport round `extra_hearts_creative`, the use guards `tool_data_client_thread`, `throw_use_pose`, `use_model_bow_pulling` /
+`use_model_javelin_throwing`, and the client extension guards `client_extensions_registered`, `hidden_effects_hud`,
+`potion_fluid_tint`, `crossbow_charge_pose`, `zoom_use_pose`, `shield_block_pose`, `effect_icons_hud` / `effect_icons_inventory`), writes
 `run/clientUiTest/uitest-screenshots/*.png` +
 `run/clientUiTest/uitest-results.json` (scenario id → `"ok"` / `"fail: ..."`), then **exits on its own**
 (verified full run ≈ 6-7 min cold including the build, ~3 min in-world, zero leftover
-processes). A green 1.21.11 run records 51 results: the 48 Tinkers scenarios, the Mantle self-checks
+processes). A green 1.21.11 run records 64 results: the 61 Tinkers scenarios, the Mantle self-checks
 `mantle:input_isolation` and `mantle:progress_hidden`, and `mantle:suite_setup` (below).
 
 > **Input isolation.** While the suite runs, the GLFW mouse, keyboard and focus callbacks are swapped for ones that drop the
@@ -564,7 +567,7 @@ $env:JAVA_HOME = "C:\Users\aleja\scoop\apps\temurin21-jdk\current"; & "C:\Users\
 ```
 
 The suite logs `uitest: filtered to N of M scenario(s) via mantle.uitest.only=station_`; an empty match
-logs a warning and finishes cleanly (no crash; the task passes with only `mantle:suite_setup` in the results). Property unset = all 48 scenarios run (the default).
+logs a warning and finishes cleanly (no crash; the task passes with only `mantle:suite_setup` in the results). Property unset = all 61 scenarios run (the default).
 
 **gametest** — 1.21.5: `-PgametestOnly=<selector>` forwards to the gametest launcher's `--tests` (wildcards
 allowed), e.g. `runGameTestServer -PgametestOnly=tconstruct:smeltery_*`; unset = all 162 tests (161 Tinkers +

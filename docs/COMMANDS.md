@@ -351,6 +351,12 @@ processes).
 > mouse at the window center. The self-check `mantle:input_isolation` feeds fake OS events through the installed callbacks and
 > fails if any reached the game.
 
+> **Progress.** A thin XP-colored bar on the left edge fills up as scenarios finish (with an `n/N` label), and the window title
+> reads `uitest n/N - <scenario id>`. The suite hides the bar from the tick before each capture and captures only a frame
+> rendered without it (the capture fails otherwise); a scenario's `close()` runs in the capture's tick, so its render target
+> reads see the same clean frame. The self-check `mantle:progress_hidden` checks the left strip of a solid screen, read in
+> `close()` and in the written PNG, pixel by pixel, after a control read that shows the bar.
+
 > **Screen must be unlocked.** If the Windows session is locked, GL window creation fails in `glfwCreateWindow`
 > (`atio6axx.dll`, AMD driver) and the client never boots. That is the lock, not a flake — unlock and rerun.
 

@@ -357,6 +357,14 @@ processes).
 > reads see the same clean frame. The self-check `mantle:progress_hidden` checks the left strip of a solid screen, read in
 > `close()` and in the written PNG, pixel by pixel, after a control read that shows the bar.
 
+> **Modifier keys.** Shift, Ctrl and Alt are polled from the GLFW key state (`Screen#hasShiftDown`...), past the isolated
+> callbacks. While one is held over the window the scenario clock stops (logged once per hold), a due capture moves back to the
+> tick before it and, with the progress bar shown on the held frames, waits for a frame rendered after the release. The suite
+> timeout keeps running and names the hold.
+
+> **The task does not read the results on this line.** `runClientUiTest` exits `BUILD SUCCESSFUL` whatever the scenarios
+> report (the results check came with M5 on 1.21.10): read `uitest-results.json` after every run.
+
 > **Screen must be unlocked.** If the Windows session is locked, GL window creation fails in `glfwCreateWindow`
 > (`atio6axx.dll`, AMD driver) and the client never boots. That is the lock, not a flake — unlock and rerun.
 

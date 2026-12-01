@@ -295,6 +295,10 @@ Boots a real client straight into the committed superflat world `UITest` (`--qui
 (`BUILD SUCCESSFUL`; verified full run ≈ 6-7 min cold including the build, ~3 min in-world, zero leftover
 processes). **Do not interact with the window while it runs.**
 
+> **Startup screens.** The suite closes the first-launch accessibility onboarding screen (a fresh run dir or worktree whose
+> `options.txt` lacks `onboardAccessibility:false`) through its Continue path and goes on to the world; the log says
+> `uitest: skipping the first-launch accessibility onboarding screen`.
+
 > **Result-reading rule.** A `FATAL` `Error executing task` line in the log overrides an `"ok"` in
 > `uitest-results.json` — server-thread scenario guards log there instead of failing the recorded result,
 > so check the log even when the JSON looks clean.

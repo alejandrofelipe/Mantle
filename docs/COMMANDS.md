@@ -279,7 +279,7 @@ $env:JAVA_HOME = "C:\Users\aleja\scoop\apps\temurin21-jdk\current"; & "C:\Users\
 ```
 
 Runs the JUnit 5 + Mockito unit suite (`src/test/java`, `slimeknights.tconstruct.*`) on a plain JVM —
-no Minecraft boot. Current suite (1.21.4) = 672 tests: 670 passing + 2 `@Disabled` (each carries its reason in-code).
+no Minecraft boot. Current suite (1.21.5) = 692 tests: 690 passing + 2 `@Disabled` (each carries its reason in-code).
 Reports land in `build/reports/tests/test/` (HTML) and `build/test-results/test/` (JUnit XML).
 
 > **UP-TO-DATE trap.** `build` already executes this suite, so a `test` right after a green `build`
@@ -304,14 +304,14 @@ test methods with its own `@TinkerGameTest(template, timeoutTicks)` and `TinkerG
 each as a `TEST_FUNCTION` + `FunctionGameTestInstance` (id `tconstruct:<method_name>`, structure
 `tconstruct:<template>`, environment `tconstruct:default`) on `RegisterGameTestsEvent`; the server runs every
 registered instance, so the old `neoforge.enabledGameTestNamespaces` property is gone. In-game (dev client):
-`/test run tconstruct:<name>`, `/test runfailed`, … Current suite = 39 Tinkers tests (+ vanilla's built-in
-`minecraft:always_pass`, so the log says 40) — smeltery/alloyer/casting/tool-crafting
+`/test run tconstruct:<name>`, `/test runfailed`, … Current suite = 52 Tinkers tests (+ vanilla's built-in
+`minecraft:always_pass`, so the log says 53) — smeltery/alloyer/casting/tool-crafting
 logic, the `*_lookup_populated` recipe-lookup checks, `RecipeValidationGameTests` (every melting/casting/alloy
 recipe), `DatapackTagGapGameTests` and `WorldgenGameTests` (structures/sets/features/biome modifiers resolve,
 all 25 island templates load with the right palette, and every island, geode, cobalt ore and slime tree is
 force-placed far from the test grid with fixed seeds — the `/place` path; natural generation, i.e. biome tags
 + structure-set spacing on real terrain, is not covered by the flat world). A green run takes ~1-4 min
-(cold) and prints `All 40 required tests passed :)` + `BUILD SUCCESSFUL` (1.21.5).
+(cold) and prints `All 53 required tests passed :)` + `BUILD SUCCESSFUL` (1.21.5).
 
 > **Fresh world every run.** `runGameTestServer` depends on `cleanGameTestWorld`, which deletes
 > `run/gameTestServer/world` first — the 1.21.4 server reused that world forever (flat preset, seed 0), so
@@ -334,12 +334,14 @@ $env:JAVA_HOME = "C:\Users\aleja\scoop\apps\temurin21-jdk\current"; & "C:\Users\
 ```
 
 Boots a real client straight into the committed superflat world `UITest` (`--quickPlaySingleplayer`,
-1280×720, `-Dmantle.uitest=true`), drives the 16 registered scenarios (`tinker_station`, `part_builder`,
+1280×720, `-Dmantle.uitest=true`), drives the 24 registered scenarios: the Mantle self-checks `mantle:input_isolation` and
+`mantle:progress_hidden`, then the Tinkers ones (`tinker_station`, `part_builder`,
 `crafting_station`, `smeltery`, `melter`, `casting_pour`, `book_materials_and_you`, `jei_melting_category`,
 `jei_item_list_cleanup`, `book_interior`, `station_reflow`, `station_collapsed`,
-`station_collapsed_overlay`, `extra_hearts`, `dynamic_block_models` — connected glass, a retextured table and a filled
+`station_collapsed_overlay`, `extra_hearts`, `extra_hearts_creative`, `dynamic_block_models` — connected glass, a retextured table and a filled
 tank in the world, the 1.21.5 block-state-level models —, `head_items` — every Tinkers head in a survival inventory,
-one held and one worn), writes
+one held and one worn, `throw_use_pose`, `use_model_bow_pulling`, `use_model_javelin_throwing` — tool use states and
+their item models —, `shield_block_pose`, `sword_block_pose` — the first person block pose), writes
 `run/clientUiTest/uitest-screenshots/*.png` +
 `run/clientUiTest/uitest-results.json` (scenario id → `"ok"` / `"fail: ..."`), then **exits on its own**
 (`BUILD SUCCESSFUL`; verified full run ≈ 6-7 min cold including the build, ~3 min in-world, zero leftover
@@ -405,10 +407,10 @@ $env:JAVA_HOME = "C:\Users\aleja\scoop\apps\temurin21-jdk\current"; & "C:\Users\
 ```
 
 The suite logs `uitest: filtered to N of M scenario(s) via mantle.uitest.only=station_`; an empty match
-logs a warning and finishes cleanly (no crash). Property unset = all 15 scenarios run (the default).
+logs a warning and finishes cleanly (no crash). Property unset = all 24 scenarios run (the default).
 
 **gametest** — 1.21.5: `-PgametestOnly=<selector>` forwards to the gametest launcher's `--tests` (wildcards
-allowed), e.g. `runGameTestServer -PgametestOnly=tconstruct:smeltery_*`; unset = all 38 tests (~10 s in-world).
+allowed), e.g. `runGameTestServer -PgametestOnly=tconstruct:smeltery_*`; unset = all 53 tests (~10 s in-world).
 
 ---
 

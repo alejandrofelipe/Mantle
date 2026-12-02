@@ -279,7 +279,7 @@ $env:JAVA_HOME = "C:\Users\aleja\scoop\apps\temurin21-jdk\current"; & "C:\Users\
 ```
 
 Runs the JUnit 5 + Mockito unit suite (`src/test/java`, `slimeknights.tconstruct.*`) on a plain JVM —
-no Minecraft boot. Current suite (1.21.4) = 672 tests: 670 passing + 2 `@Disabled` (each carries its reason in-code).
+no Minecraft boot. Current suite (1.21.4) = 691 tests: 689 passing + 2 `@Disabled` (each carries its reason in-code).
 Reports land in `build/reports/tests/test/` (HTML) and `build/test-results/test/` (JUnit XML).
 
 > **UP-TO-DATE trap.** `build` already executes this suite, so a `test` right after a green `build`
@@ -301,13 +301,13 @@ $env:JAVA_HOME = "C:\Users\aleja\scoop\apps\temurin21-jdk\current"; & "C:\Users\
 
 Runs every `@GameTest` class in `slimeknights.tconstruct.gametest`, gated by the
 `neoforge.enabledGameTestNamespaces=tconstruct` system property (the same flag also enables them on the
-`client` run for in-game `/test`). Current suite (1.21.4) = 38 tests — smeltery/alloyer/casting/tool-crafting
+`client` run for in-game `/test`). Current suite (1.21.4) = 51 tests — smeltery/alloyer/casting/tool-crafting
 logic, the `*_lookup_populated` recipe-lookup checks, `RecipeValidationGameTests` (every melting/casting/alloy
 recipe), `DatapackTagGapGameTests` and `WorldgenGameTests` (structures/sets/features/biome modifiers resolve,
 all 25 island templates load with the right palette, and every island, geode, cobalt ore and slime tree is
 force-placed far from the test grid with fixed seeds — the `/place` path; natural generation, i.e. biome tags
 + structure-set spacing on real terrain, is not covered by the flat world). A green run takes ~1-4 min
-(cold) and prints `All 38 required tests passed :)` + `BUILD SUCCESSFUL`.
+(cold) and prints `All 51 required tests passed :)` + `BUILD SUCCESSFUL`.
 
 > **Fresh world every run.** `runGameTestServer` depends on `cleanGameTestWorld`, which deletes
 > `run/gameTestServer/world` first — vanilla reuses that world forever (flat preset, seed 0), so
@@ -328,10 +328,13 @@ $env:JAVA_HOME = "C:\Users\aleja\scoop\apps\temurin21-jdk\current"; & "C:\Users\
 ```
 
 Boots a real client straight into the committed superflat world `UITest` (`--quickPlaySingleplayer`,
-1280×720, `-Dmantle.uitest=true`), drives the 14 registered scenarios (`tinker_station`, `part_builder`,
+1280×720, `-Dmantle.uitest=true`), drives the 22 registered scenarios — 20 Tinkers ones (`tinker_station`, `part_builder`,
 `crafting_station`, `smeltery`, `melter`, `casting_pour`, `book_materials_and_you`, `jei_melting_category`,
 `jei_item_list_cleanup`, `book_interior`, `station_reflow`, `station_collapsed`,
-`station_collapsed_overlay`, `extra_hearts`), writes
+`station_collapsed_overlay`, `extra_hearts`, `extra_hearts_creative`, `throw_use_pose`, `use_model_bow_pulling`,
+`use_model_javelin_throwing`, `shield_block_pose`, `sword_block_pose`), then Mantle's self-checks
+(`mantle:input_isolation`, `mantle:progress_hidden`), which the suite registers at init, after the mods' client setup, so
+they run last — writes
 `run/clientUiTest/uitest-screenshots/*.png` +
 `run/clientUiTest/uitest-results.json` (scenario id → `"ok"` / `"fail: ..."`), then **exits on its own**
 (`BUILD SUCCESSFUL`; verified full run ≈ 6-7 min cold including the build, ~3 min in-world, zero leftover
@@ -397,7 +400,7 @@ $env:JAVA_HOME = "C:\Users\aleja\scoop\apps\temurin21-jdk\current"; & "C:\Users\
 ```
 
 The suite logs `uitest: filtered to N of M scenario(s) via mantle.uitest.only=station_`; an empty match
-logs a warning and finishes cleanly (no crash). Property unset = all 14 scenarios run (the default).
+logs a warning and finishes cleanly (no crash). Property unset = all 22 scenarios run (the default).
 
 **gametest** — filtered only at the namespace level via `neoforge.enabledGameTestNamespaces` (already
 `tconstruct`); NeoForge has no clean per-test CLI filter, but the suite is ~5 tests (~1 s), so just run

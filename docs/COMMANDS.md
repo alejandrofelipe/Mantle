@@ -318,7 +318,7 @@ $env:JAVA_HOME = "C:\Users\aleja\scoop\apps\temurin21-jdk\current"; & "C:\Users\
 ```
 
 Runs the JUnit 5 + Mockito unit suite (`src/test/java`, `slimeknights.tconstruct.*`) on a plain JVM —
-no Minecraft boot. Current suite (1.21.10) = 793 tests: 791 passing + 2 `@Disabled` (each carries its reason in-code).
+no Minecraft boot. Current suite (1.21.10) = 803 tests: 801 passing + 2 `@Disabled` (each carries its reason in-code).
 Mantle has no test source set: its unit tests (transfer helpers, `SingleFluidTank`, datagen cache keeper, …) live in this
 suite.
 Reports land in `build/reports/tests/test/` (HTML) and `build/test-results/test/` (JUnit XML).
@@ -345,8 +345,8 @@ test methods with its own `@TinkerGameTest(template, timeoutTicks)` and `TinkerG
 each as a `TEST_FUNCTION` + `FunctionGameTestInstance` (id `tconstruct:<method_name>`, structure
 `tconstruct:<template>`, environment `tconstruct:default`) on `RegisterGameTestsEvent`; the server runs every
 registered instance, so the old `neoforge.enabledGameTestNamespaces` property is gone. In-game (dev client):
-`/test run tconstruct:<name>`, `/test runfailed`, … Current suite (1.21.10) = 142 Tinkers tests (+ vanilla's built-in
-`minecraft:always_pass`, so the log says 143) — smeltery/alloyer/casting/tool-crafting
+`/test run tconstruct:<name>`, `/test runfailed`, … Current suite (1.21.10) = 151 Tinkers tests (+ vanilla's built-in
+`minecraft:always_pass`, so the log says 152) — smeltery/alloyer/casting/tool-crafting
 logic (castless casting included), capabilities and the native transfer API (`CapabilityGameTests`,
 `FluidTransferGameTests`, `SmelteryTransferGameTests`: transaction simulate/abort/commit, hopper/pipe interop, item
 `ItemAccess` capabilities), menu slots over native handlers (`MenuSlotGameTests`, incl. the `slot_safety_*` safety net),
@@ -360,10 +360,11 @@ all 25 island templates load with the right palette, and every island, geode, co
 force-placed far from the test grid with fixed seeds — the `/place` path; natural generation, i.e. biome tags
 + structure-set spacing on real terrain, is not covered by the flat world), `SaveCompatGameTests` (block entity,
 entity and built-tool save → load round-trips checked against the 1.21.5 on-disk keys/types, plus legacy NBT shapes),
-`MantleCommandGameTests` (`/mantle` command suggestions and execution) and `RecipeSyncGameTests`
+`MantleCommandGameTests` (`/mantle` command suggestions and execution), `SlimeEntityGameTests` (`tinker_slimes_size`), the piggyback pack's
+`piggybackpack_picks_up_the_clicked_mob`, the equipment asset checks `armor_equipment_assets` / `jsonthings_armor_equipment_assets`, and `RecipeSyncGameTests`
 (`synced_recipes_stream_codec_round_trip`: every client-synced recipe encoded → decoded → re-encoded with
 `RecipeHolder.STREAM_CODEC`, byte-equal — the only coverage of the dedicated-server network path, since singleplayer
-never serializes). A green run takes ~1-4 min (cold) and prints `All 143 required tests passed :)` +
+never serializes). A green run takes ~1-4 min (cold) and prints `All 152 required tests passed :)` +
 `BUILD SUCCESSFUL` (1.21.10).
 
 > **Fresh world every run.** `runGameTestServer` depends on `cleanGameTestWorld`, which deletes
@@ -404,11 +405,15 @@ capability), `fluid_blocks` (melter/alloyer/gauge fluids and a faucet → channe
 (3×3 hammer outlines + extra-block breaking overlay), `station_carried_clicks` (pick up, double-click gather, tab click
 with a carried stack), `jei_tank_clickable` / `jei_smeltery_tank_clickable` / `jei_crafting_station_slot` /
 `jei_smeltery_slot` (JEI mouse areas match the cursor), `jei_recipe_transfer` (transfer from a side-inventory chest) and
-`jei_category_tooltips` (no-GUI check of the JEI category tooltip lines)), writes
+`jei_category_tooltips` (no-GUI check of the JEI category tooltip lines), and since the 2026-12 backport round:
+`extra_hearts_creative`, `use_model_bow_pulling` / `use_model_javelin_throwing` / `throw_use_pose` / `tool_data_client_thread` (use
+state item models), `trimmed_armor` / `worn_armor` (worn Tinkers armor and trims, pixel asserts), and the client extension guards
+`client_extensions_registered`, `hidden_effects_hud`, `potion_fluid_tint`, `crossbow_charge_pose`, `zoom_use_pose`,
+`shield_block_pose`, `effect_icons_hud` / `effect_icons_inventory`), writes
 `run/clientUiTest/uitest-screenshots/*.png` +
 `run/clientUiTest/uitest-results.json` (scenario id → `"ok"` / `"fail: ..."`), then **exits on its own**
 (verified full run ≈ 6-7 min cold including the build, ~3 min in-world, zero leftover
-processes). A green 1.21.10 run records 45 results: the 42 Tinkers scenarios, the Mantle self-checks
+processes). A green 1.21.10 run records 60 results: the 57 Tinkers scenarios, the Mantle self-checks
 `mantle:input_isolation` and `mantle:progress_hidden`, and `mantle:suite_setup` (below).
 
 > **Input isolation.** While the suite runs, the GLFW mouse, keyboard and focus callbacks are swapped for ones that drop the

@@ -19,6 +19,7 @@ import org.apache.commons.io.FileUtils;
 import slimeknights.mantle.Mantle;
 import slimeknights.mantle.client.render.RenderTargetCapture;
 
+import javax.annotation.Nullable;
 import java.io.File;
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -70,6 +71,9 @@ public class UiTestSuite {
   private int suiteTicks = 0;
   /** Whether the first-launch accessibility onboarding screen was seen (logged once) */
   private boolean onboardingSkipped = false;
+  /** The onboarding screen whose Continue was pressed, fading out */
+  @Nullable
+  private AccessibilityOnboardingScreen closedOnboarding = null;
   /** Ticks of the current modifier key hold, and of all holds, see {@link #trackModifier} */
   private int heldTicks = 0;
   private int modifierTicks = 0;
@@ -236,12 +240,15 @@ public class UiTestSuite {
         } else {
           phaseTicks = 0; // only count ticks while actually in-world at the title-free screen
           // a fresh run dir (options.txt without onboardAccessibility:false) opens the first-launch accessibility screen
-          // before quick play; its Continue button is onClose(): fade out, mark onboarding finished, go on to the world
-          if (mc.screen instanceof AccessibilityOnboardingScreen onboardingScreen) {
+          // before quick play; its Continue button is onClose(): fade out, mark onboarding finished, go on to the world.
+          // Pressed once per screen: this version's onClose restarts the one second fade on every call, so pressing it
+          // every tick would keep the screen open forever
+          if (mc.screen instanceof AccessibilityOnboardingScreen onboardingScreen && onboardingScreen != closedOnboarding) {
             if (!onboardingSkipped) {
               onboardingSkipped = true;
               Mantle.logger.info("uitest: skipping the first-launch accessibility onboarding screen");
             }
+            closedOnboarding = onboardingScreen;
             onboardingScreen.onClose();
           }
         }

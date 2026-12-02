@@ -334,14 +334,14 @@ $env:JAVA_HOME = "C:\Users\aleja\scoop\apps\temurin21-jdk\current"; & "C:\Users\
 ```
 
 Boots a real client straight into the committed superflat world `UITest` (`--quickPlaySingleplayer`,
-1280×720, `-Dmantle.uitest=true`), drives the 24 registered scenarios: the Mantle self-checks `mantle:input_isolation` and
-`mantle:progress_hidden`, then the Tinkers ones (`tinker_station`, `part_builder`,
+1280×720, `-Dmantle.uitest=true`), drives the 24 registered scenarios (22 Tinkers + the 2 Mantle self-checks; there is no `mantle:suite_setup` on this line): the Tinkers ones first (`tinker_station`, `part_builder`,
 `crafting_station`, `smeltery`, `melter`, `casting_pour`, `book_materials_and_you`, `jei_melting_category`,
 `jei_item_list_cleanup`, `book_interior`, `station_reflow`, `station_collapsed`,
 `station_collapsed_overlay`, `extra_hearts`, `extra_hearts_creative`, `dynamic_block_models` — connected glass, a retextured table and a filled
 tank in the world, the 1.21.5 block-state-level models —, `head_items` — every Tinkers head in a survival inventory,
 one held and one worn, `throw_use_pose`, `use_model_bow_pulling`, `use_model_javelin_throwing` — tool use states and
-their item models —, `shield_block_pose`, `sword_block_pose` — the first person block pose), writes
+their item models —, `shield_block_pose`, `sword_block_pose` — the first person block pose), then the Mantle self-checks
+`mantle:input_isolation` and `mantle:progress_hidden` (they run last), writes
 `run/clientUiTest/uitest-screenshots/*.png` +
 `run/clientUiTest/uitest-results.json` (scenario id → `"ok"` / `"fail: ..."`), then **exits on its own**
 (`BUILD SUCCESSFUL`; verified full run ≈ 6-7 min cold including the build, ~3 min in-world, zero leftover

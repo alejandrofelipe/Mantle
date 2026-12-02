@@ -4,6 +4,7 @@ import com.google.gson.GsonBuilder;
 import com.mojang.blaze3d.platform.NativeImage;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.AccessibilityOnboardingScreen;
+import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.tutorial.TutorialSteps;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
@@ -193,9 +194,9 @@ public class UiTestSuite {
       }
     }
     suiteTicks++;
-    // Shift, Ctrl and Alt are polled from the GLFW key state (Minecraft#hasShiftDown...), out of reach of the input isolation: while one is
+    // Shift, Ctrl and Alt are polled from the GLFW key state (Screen#hasShiftDown...), out of reach of the input isolation: while one is
     // held over the window the scenario clock stops, so a scenario neither opens nor captures with it (the suite timeout still runs)
-    boolean held = (phase == Phase.PREPARE_SETTLE || phase == Phase.SETTLE) && (mc.hasShiftDown() || mc.hasControlDown() || mc.hasAltDown());
+    boolean held = (phase == Phase.PREPARE_SETTLE || phase == Phase.SETTLE) && (Screen.hasShiftDown() || Screen.hasControlDown() || Screen.hasAltDown());
     trackModifier(held);
     if (!held) {
       phaseTicks++;

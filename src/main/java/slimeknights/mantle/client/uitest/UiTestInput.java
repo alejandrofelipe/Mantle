@@ -44,7 +44,7 @@ final class UiTestInput {
     if (saved != null) {
       return;
     }
-    long handle = mc.getWindow().handle();
+    long handle = mc.getWindow().getWindow();
     List<Runnable> restores = new ArrayList<>();
     List<Callback> dropping = new ArrayList<>();
     // mouse: move, buttons, scroll, file drop

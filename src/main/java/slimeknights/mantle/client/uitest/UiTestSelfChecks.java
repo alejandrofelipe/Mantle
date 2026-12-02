@@ -64,7 +64,7 @@ final class UiTestSelfChecks {
     @Override
     public void open(UiTestContext ctx) {
       Minecraft mc = ctx.mc();
-      long window = mc.getWindow().handle();
+      long window = mc.getWindow().getWindow();
       // vanilla grabs the cursor on setScreen(null) and on a click in the world, but only while the window is active
       focusCallback(window).invoke(window, true);
       mc.setScreen(null);
@@ -126,7 +126,7 @@ final class UiTestSelfChecks {
       if (mc.mouseHandler.isMouseGrabbed()) {
         problems.add("the mouse handler grabbed the cursor");
       }
-      int mode = GLFW.glfwGetInputMode(mc.getWindow().handle(), GLFW.GLFW_CURSOR);
+      int mode = GLFW.glfwGetInputMode(mc.getWindow().getWindow(), GLFW.GLFW_CURSOR);
       if (mode != GLFW.GLFW_CURSOR_NORMAL) {
         problems.add("the cursor input mode is " + mode + ", not normal");
       }
@@ -136,7 +136,7 @@ final class UiTestSelfChecks {
     @Override
     public void cleanup(UiTestContext ctx) {
       Minecraft mc = ctx.mc();
-      long window = mc.getWindow().handle();
+      long window = mc.getWindow().getWindow();
       // release what was pressed, then report the real focus again
       mouseButtonCallback(window).invoke(window, GLFW.GLFW_MOUSE_BUTTON_LEFT, GLFW.GLFW_RELEASE, 0);
       GLFWKeyCallback key = keyCallback(window);

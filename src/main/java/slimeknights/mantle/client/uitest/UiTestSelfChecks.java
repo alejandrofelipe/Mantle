@@ -1,7 +1,12 @@
 package slimeknights.mantle.client.uitest;
 
+import com.mojang.blaze3d.platform.NativeImage;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.Screenshot;
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.phys.Vec3;
 import org.lwjgl.glfw.GLFW;
@@ -13,9 +18,14 @@ import org.lwjgl.glfw.GLFWScrollCallback;
 import org.lwjgl.glfw.GLFWWindowFocusCallback;
 import slimeknights.mantle.Mantle;
 
+import java.io.File;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.function.IntPredicate;
 
 /** Scenarios checking the suite itself, registered by {@link UiTestSuite#init()} */
 final class UiTestSelfChecks {
@@ -142,6 +152,136 @@ final class UiTestSelfChecks {
       key.invoke(window, GLFW.GLFW_KEY_E, GLFW.glfwGetKeyScancode(GLFW.GLFW_KEY_E), GLFW.GLFW_RELEASE, 0);
       focusCallback(window).invoke(window, GLFW.glfwGetWindowAttrib(window, GLFW.GLFW_FOCUSED) == GLFW.GLFW_TRUE);
       mc.setScreen(null);
+    }
+  }
+
+  /**
+   * The progress bar never reaches a capture: opens a screen filled with one color in {@code prepare}, then checks the left part of the
+   * window, where the bar and its label are drawn. Control: the last frame before the suite starts hiding the bar, read in {@code open},
+   * has the bar's fill color there. Checks, both read like this line's scenarios do: the main render target in {@code close} (what pixel
+   * asserts of a scenario's {@code close} see) and the PNG the suite wrote for this scenario have exactly the screen color there. Also
+   * checks the progress title the suite last set on the window (this line's GLFW cannot read the window title back).
+   */
+  static final class ProgressHiddenScenario implements UiTestScenario {
+    /** Opaque fill of the screen, ARGB as {@link NativeImage#getPixel} returns it */
+    private static final int COLOR = 0xFF3060A0;
+    /** Width in GUI pixels of the checked strip on the left edge, covering the bar and its label */
+    private static final int STRIP = 48;
+    /** Per channel tolerance when looking for the bar's fill color */
+    private static final int FILL_TOLERANCE = 8;
+
+    @Override
+    public ResourceLocation id() {
+      return Mantle.getResource("progress_hidden");
+    }
+
+    @Override
+    public void prepare(UiTestContext ctx) {
+      ctx.mc().setScreen(new SolidScreen());
+      ctx.parkMouse();
+    }
+
+    @Override
+    public void open(UiTestContext ctx) {
+      requireSolidScreen(ctx);
+      // control: the frame before the capture wait shows the bar over this screen
+      try (NativeImage image = Screenshot.takeScreenshot(ctx.mc().getMainRenderTarget())) {
+        int[] fill = scanStrip(ctx, image, color -> isNear(color, UiTestProgress.FILL));
+        if (fill[0] == 0) {
+          throw new IllegalStateException("control: the uncaptured frame of the solid screen has no pixel of the progress bar fill #"
+                                          + Integer.toHexString(UiTestProgress.FILL) + " in the left strip, so the capture check proves nothing");
+        }
+      }
+    }
+
+    @Override
+    public void close(UiTestContext ctx) {
+      try {
+        check(ctx);
+      } finally {
+        // this line's harness has no UiTestScenario#cleanup: close the screen here, also when a check fails
+        ctx.mc().setScreen(null);
+      }
+    }
+
+    private void check(UiTestContext ctx) {
+      requireSolidScreen(ctx);
+      List<String> problems = new ArrayList<>();
+      try (NativeImage image = Screenshot.takeScreenshot(ctx.mc().getMainRenderTarget())) {
+        checkClean(ctx, image, "the main render target read in close()", problems);
+      }
+      File png = new File(ctx.mc().gameDirectory, "uitest-screenshots/" + id().getPath() + ".png");
+      try (InputStream stream = Files.newInputStream(png.toPath()); NativeImage image = NativeImage.read(stream)) {
+        checkClean(ctx, image, "the suite's PNG " + png.getName(), problems);
+      } catch (IOException e) {
+        problems.add("cannot read the suite's PNG " + png + ": " + e);
+      }
+      String title = UiTestProgress.title();
+      if (!title.startsWith("uitest ") || !title.endsWith(" - " + id())) {
+        problems.add("the window title '" + title + "' does not show the progress 'uitest n/N - " + id() + "'");
+      }
+      if (!problems.isEmpty()) {
+        throw new IllegalStateException(String.join("; ", problems));
+      }
+    }
+
+    private static void requireSolidScreen(UiTestContext ctx) {
+      if (!(ctx.mc().screen instanceof SolidScreen)) {
+        throw new IllegalStateException("expected the solid screen, found " + ctx.mc().screen);
+      }
+    }
+
+    /** Adds a problem when a pixel of the left strip of the frame is not the screen color */
+    private static void checkClean(UiTestContext ctx, NativeImage image, String what, List<String> problems) {
+      int[] wrong = scanStrip(ctx, image, color -> color != COLOR);
+      if (wrong[0] > 0) {
+        problems.add(wrong[0] + " pixel(s) of the left strip of " + what + " are not the screen color #" + Integer.toHexString(COLOR)
+                     + " (first at " + wrong[1] + ", " + wrong[2] + ": #" + Integer.toHexString(wrong[3]) + "): the progress display is on the captured frame");
+      }
+    }
+
+    /** Scans the left {@link #STRIP} GUI pixels of the frame: the count of pixels matching, then x, y and color (ARGB) of the first one */
+    private static int[] scanStrip(UiTestContext ctx, NativeImage image, IntPredicate match) {
+      double scale = (double) image.getWidth() / ctx.mc().getWindow().getGuiScaledWidth();
+      int width = Math.min(image.getWidth(), (int) Math.ceil(STRIP * scale));
+      int[] result = new int[4];
+      for (int y = 0; y < image.getHeight(); y++) {
+        for (int x = 0; x < width; x++) {
+          int color = image.getPixel(x, y);
+          if (match.test(color)) {
+            if (result[0] == 0) {
+              result[1] = x;
+              result[2] = y;
+              result[3] = color;
+            }
+            result[0]++;
+          }
+        }
+      }
+      return result;
+    }
+
+    /** Checks each color channel of the pixel is within {@link #FILL_TOLERANCE} of the expected color */
+    private static boolean isNear(int color, int expected) {
+      for (int shift = 0; shift <= 16; shift += 8) {
+        if (Math.abs(((color >> shift) & 0xFF) - ((expected >> shift) & 0xFF)) > FILL_TOLERANCE) {
+          return false;
+        }
+      }
+      return true;
+    }
+  }
+
+  /** Screen filling the whole window with {@link ProgressHiddenScenario#COLOR} */
+  private static final class SolidScreen extends Screen {
+    private SolidScreen() {
+      super(Component.empty());
+    }
+
+    @Override
+    public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+      super.render(graphics, mouseX, mouseY, partialTick);
+      graphics.fill(0, 0, this.width, this.height, ProgressHiddenScenario.COLOR);
     }
   }
 

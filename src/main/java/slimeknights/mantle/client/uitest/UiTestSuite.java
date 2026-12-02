@@ -33,6 +33,8 @@ public class UiTestSuite {
   private static final int WORLD_WARMUP_TICKS = 100;
   /** Per-scenario hard ceiling; overruns record a fail and move on. */
   private static final int SCENARIO_TIMEOUT_TICKS = 20 * 60;
+  /** Ticks a due capture waits for a frame rendered without the progress bar. */
+  private static final int CLEAN_FRAME_TICKS = 10;
   /** Whole-suite ceiling; overruns finish (and report) whatever ran. */
   private static final int SUITE_TIMEOUT_TICKS = 20 * 60 * 10;
 
@@ -52,7 +54,9 @@ public class UiTestSuite {
     NeoForge.EVENT_BUS.addListener(new UiTestSuite()::onClientTick);
     // OS mouse and keyboard input can't reach the game while the suite runs, restored in finish()
     UiTestInput.isolate(Minecraft.getInstance());
+    UiTestProgress.init();
     UiTestScenarios.register(new UiTestSelfChecks.InputIsolationScenario());
+    UiTestScenarios.register(new UiTestSelfChecks.ProgressHiddenScenario());
     Mantle.logger.info("uitest: suite armed; {} scenario(s) registered so far (registry is snapshotted at world load)",
       UiTestScenarios.all().size());
   }
@@ -116,11 +120,18 @@ public class UiTestSuite {
       }
       case SETTLE -> {
         if (scenarioTimedOut(mc)) return;
-        if (phaseTicks >= current().settleTicks()) {
+        int settle = current().settleTicks();
+        // the progress bar is hidden from the tick before; wait for a frame rendered without it (several ticks can run per frame),
+        // past the wait the capture itself fails if the bar is still on the frame
+        if (phaseTicks >= settle && (UiTestProgress.lastFrameClean() || phaseTicks >= settle + CLEAN_FRAME_TICKS)) {
           capture(mc);
         }
       }
       case FINISH -> finish(mc);
+    }
+    if (!finished) {
+      // hide the bar for the frames before a capture: the scenarios read the captured frame again in close()
+      UiTestProgress.setHidden(phase == Phase.SETTLE && phaseTicks >= current().settleTicks() - 1);
     }
   }
 
@@ -159,6 +170,7 @@ public class UiTestSuite {
     }
     scenarioTicks = 0;
     Mantle.logger.info("uitest: [{}/{}] {}", index + 1, scenarios.size(), current().id());
+    UiTestProgress.update(index, scenarios.size(), current().id().toString());
     // each scenario starts with the cursor centered, where vanilla put it when grabbing and releasing it before OS input was isolated
     new UiTestContext(mc).centerMouse();
     if (runGuarded(mc, "prepare", () -> current().prepare(new UiTestContext(mc)))) {
@@ -168,6 +180,9 @@ public class UiTestSuite {
 
   private void capture(Minecraft mc) {
     if (!runGuarded(mc, "capture", () -> {
+      // fails if the frame still shows the progress bar (scenario close() reads in this same tick see this frame too)
+      UiTestProgress.checkCapture();
+      // Screenshot#takeScreenshot reads the frame back synchronously on this line, so the PNG is on disk before the scenario closes
       NativeImage image = Screenshot.takeScreenshot(mc.getMainRenderTarget());
       try (image) {
         image.writeToFile(new File(outputDir, current().id().getPath() + ".png"));
@@ -229,6 +244,7 @@ public class UiTestSuite {
     }
     // every way out of the suite (done, suite timeout) ends here
     UiTestInput.restore(mc);
+    UiTestProgress.stop(mc);
     finished = true;
     mc.stop();
   }

@@ -318,8 +318,8 @@ test methods with its own `@TinkerGameTest(template, timeoutTicks)` and `TinkerG
 each as a `TEST_FUNCTION` + `FunctionGameTestInstance` (id `tconstruct:<method_name>`, structure
 `tconstruct:<template>`, environment `tconstruct:default`) on `RegisterGameTestsEvent`; the server runs every
 registered instance, so the old `neoforge.enabledGameTestNamespaces` property is gone. In-game (dev client):
-`/test run tconstruct:<name>`, `/test runfailed`, … Current suite (1.21.8) = 57 Tinkers tests (+ vanilla's built-in
-`minecraft:always_pass`, so the log says 58) — smeltery/alloyer/casting/tool-crafting
+`/test run tconstruct:<name>`, `/test runfailed`, … Current suite (1.21.8) = 62 Tinkers tests (+ vanilla's built-in
+`minecraft:always_pass`, so the log says 63) — smeltery/alloyer/casting/tool-crafting
 logic (castless casting included), capabilities, the `*_lookup_populated` recipe-lookup checks,
 `RecipeValidationGameTests` (every melting/casting/alloy recipe), `DatapackTagGapGameTests`, `WorldgenGameTests`
 (structures/sets/features/biome modifiers resolve,
@@ -354,7 +354,7 @@ $env:JAVA_HOME = "C:\Users\aleja\scoop\apps\temurin21-jdk\current"; & "C:\Users\
 ```
 
 Boots a real client straight into the committed superflat world `UITest` (`--quickPlaySingleplayer`,
-1280×720, `-Dmantle.uitest=true`), drives the 34 registered scenarios (`tinker_station`, `part_builder`,
+1280×720, `-Dmantle.uitest=true`), drives the 36 registered scenarios (`tinker_station`, `part_builder`,
 `crafting_station`, `smeltery`, `melter`, `casting_pour`, `book_materials_and_you`, `jei_melting_category`,
 `jei_item_list_cleanup`, `book_interior`, `station_reflow`, `station_collapsed`,
 `station_collapsed_overlay`, `extra_hearts`, `extra_hearts_creative` — no health row in creative —,
@@ -366,12 +366,12 @@ JEI categories (`casting_table`, `casting_basin`, `molding`, `alloy`, `entity_me
 `severing`, `tool_building`, `part_builder`, `worktable` — each asserts the category is registered and has recipes),
 `book_structure` — the smeltery 3D structure preview in "Mighty Smelting" (Mantle's picture-in-picture structure
 renderer) —, `throw_use_pose`, `use_model_bow_pulling` and `use_model_javelin_throwing` — the tool use states and
-their item models —, `crafting_tweaks_rotate` — presses the Crafting Tweaks rotate button on a filled crafting station and
+their item models —, `shield_block_pose` and `sword_block_pose` — first person blocking with the plain arm transform —, `crafting_tweaks_rotate` — presses the Crafting Tweaks rotate button on a filled crafting station and
 asserts the grid rotated), writes
 `run/clientUiTest/uitest-screenshots/*.png` +
 `run/clientUiTest/uitest-results.json` (scenario id → `"ok"` / `"fail: ..."`), then **exits on its own**
 (`BUILD SUCCESSFUL`; verified full run ≈ 6-7 min cold including the build, ~3 min in-world, zero leftover
-processes). A green 1.21.8 run records 37 results: the 34 scenarios, the Mantle self-checks `mantle:input_isolation`
+processes). A green 1.21.8 run records 39 results: the 36 scenarios, the Mantle self-checks `mantle:input_isolation`
 and `mantle:progress_hidden`, and `mantle:suite_setup` (below).
 
 > **Input isolation.** While the suite runs, the GLFW mouse, keyboard and focus callbacks are swapped for ones that drop the
@@ -450,7 +450,7 @@ The suite logs `uitest: filtered to N of M scenario(s) via mantle.uitest.only=st
 logs a warning and finishes cleanly (no crash). Property unset = all 30 scenarios run (the default).
 
 **gametest** — 1.21.5: `-PgametestOnly=<selector>` forwards to the gametest launcher's `--tests` (wildcards
-allowed), e.g. `runGameTestServer -PgametestOnly=tconstruct:smeltery_*`; unset = all 58 tests (57 Tinkers +
+allowed), e.g. `runGameTestServer -PgametestOnly=tconstruct:smeltery_*`; unset = all 63 tests (62 Tinkers +
 `minecraft:always_pass`).
 
 ---

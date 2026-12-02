@@ -330,7 +330,7 @@ entity and built-tool save → load round-trips checked against the 1.21.5 on-di
 `MantleCommandGameTests` (`/mantle` command suggestions and execution) and `RecipeSyncGameTests`
 (`synced_recipes_stream_codec_round_trip`: every client-synced recipe encoded → decoded → re-encoded with
 `RecipeHolder.STREAM_CODEC`, byte-equal — the only coverage of the dedicated-server network path, since singleplayer
-never serializes). A green run takes ~1-4 min (cold) and prints `All 58 required tests passed :)` +
+never serializes). A green run takes ~1-4 min (cold) and prints `All 63 required tests passed :)` +
 `BUILD SUCCESSFUL` (1.21.8).
 
 > **Fresh world every run.** `runGameTestServer` depends on `cleanGameTestWorld`, which deletes
@@ -354,22 +354,24 @@ $env:JAVA_HOME = "C:\Users\aleja\scoop\apps\temurin21-jdk\current"; & "C:\Users\
 ```
 
 Boots a real client straight into the committed superflat world `UITest` (`--quickPlaySingleplayer`,
-1280×720, `-Dmantle.uitest=true`), drives the 30 registered scenarios (`tinker_station`, `part_builder`,
+1280×720, `-Dmantle.uitest=true`), drives the 34 registered scenarios (`tinker_station`, `part_builder`,
 `crafting_station`, `smeltery`, `melter`, `casting_pour`, `book_materials_and_you`, `jei_melting_category`,
 `jei_item_list_cleanup`, `book_interior`, `station_reflow`, `station_collapsed`,
-`station_collapsed_overlay`, `extra_hearts`, `dynamic_block_models` — connected glass, a retextured table and a filled
+`station_collapsed_overlay`, `extra_hearts`, `extra_hearts_creative` — no health row in creative —,
+`dynamic_block_models` — connected glass, a retextured table and a filled
 tank in the world, the 1.21.5 block-state-level models —, `head_items` — every Tinkers head in a survival inventory,
 one held and one worn, `dynamic_item_icons` — a survival inventory of custom-model items, asserting each has a
 distinct, stable GUI model identity (the 1.21.6+ GUI item atlas key), `jei_<category>_category` for the other 11 Tinkers
 JEI categories (`casting_table`, `casting_basin`, `molding`, `alloy`, `entity_melting`, `foundry`, `modifiers`,
 `severing`, `tool_building`, `part_builder`, `worktable` — each asserts the category is registered and has recipes),
 `book_structure` — the smeltery 3D structure preview in "Mighty Smelting" (Mantle's picture-in-picture structure
-renderer) —, `crafting_tweaks_rotate` — presses the Crafting Tweaks rotate button on a filled crafting station and
+renderer) —, `throw_use_pose`, `use_model_bow_pulling` and `use_model_javelin_throwing` — the tool use states and
+their item models —, `crafting_tweaks_rotate` — presses the Crafting Tweaks rotate button on a filled crafting station and
 asserts the grid rotated), writes
 `run/clientUiTest/uitest-screenshots/*.png` +
 `run/clientUiTest/uitest-results.json` (scenario id → `"ok"` / `"fail: ..."`), then **exits on its own**
 (`BUILD SUCCESSFUL`; verified full run ≈ 6-7 min cold including the build, ~3 min in-world, zero leftover
-processes). A green 1.21.8 run records 33 results: the 30 scenarios, the Mantle self-checks `mantle:input_isolation`
+processes). A green 1.21.8 run records 37 results: the 34 scenarios, the Mantle self-checks `mantle:input_isolation`
 and `mantle:progress_hidden`, and `mantle:suite_setup` (below).
 
 > **Input isolation.** While the suite runs, the GLFW mouse, keyboard and focus callbacks are swapped for ones that drop the

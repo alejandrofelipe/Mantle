@@ -3,7 +3,6 @@ package slimeknights.mantle.client.uitest;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.MouseHandler;
-import org.jspecify.annotations.Nullable;
 import org.lwjgl.glfw.GLFW;
 import org.lwjgl.glfw.GLFWCharModsCallback;
 import org.lwjgl.glfw.GLFWCursorPosCallback;
@@ -15,6 +14,7 @@ import org.lwjgl.glfw.GLFWWindowFocusCallback;
 import org.lwjgl.system.Callback;
 import slimeknights.mantle.Mantle;
 
+import javax.annotation.Nullable;
 import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.List;
@@ -44,7 +44,7 @@ final class UiTestInput {
     if (saved != null) {
       return;
     }
-    long handle = mc.getWindow().handle();
+    long handle = mc.getWindow().getWindow();
     List<Runnable> restores = new ArrayList<>();
     List<Callback> dropping = new ArrayList<>();
     // mouse: move, buttons, scroll, file drop

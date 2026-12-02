@@ -4,6 +4,7 @@ import com.google.gson.GsonBuilder;
 import com.mojang.blaze3d.platform.NativeImage;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.AccessibilityOnboardingScreen;
+import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.tutorial.TutorialSteps;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.common.NeoForge;
@@ -80,9 +81,9 @@ public class UiTestSuite {
       }
     }
     suiteTicks++;
-    // Shift, Ctrl and Alt are polled from the GLFW key state (Minecraft#hasShiftDown...), out of reach of the input isolation: while one is
+    // Shift, Ctrl and Alt are polled from the GLFW key state (Screen#hasShiftDown...), out of reach of the input isolation: while one is
     // held over the window the scenario clock stops, so a scenario neither opens nor captures with it (the suite timeout still runs)
-    boolean held = (phase == Phase.PREPARE_SETTLE || phase == Phase.SETTLE) && (mc.hasShiftDown() || mc.hasControlDown() || mc.hasAltDown());
+    boolean held = (phase == Phase.PREPARE_SETTLE || phase == Phase.SETTLE) && (Screen.hasShiftDown() || Screen.hasControlDown() || Screen.hasAltDown());
     trackModifier(held);
     if (!held) {
       phaseTicks++;
@@ -116,7 +117,7 @@ public class UiTestSuite {
         } else {
           phaseTicks = 0; // only count ticks while actually in-world at the title-free screen
           // a fresh run dir (options.txt without onboardAccessibility:false) opens the first-launch accessibility screen
-          // before quick play; its Continue button is onClose(): fade out, mark onboarding finished, go on to the world
+          // before quick play; its Continue button is onClose(): mark onboarding finished and go on to the world, closing the screen in the same call
           if (mc.screen instanceof AccessibilityOnboardingScreen onboardingScreen) {
             if (!onboardingSkipped) {
               onboardingSkipped = true;

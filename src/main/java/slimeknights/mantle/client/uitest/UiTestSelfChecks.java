@@ -6,7 +6,7 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.phys.Vec3;
 import org.lwjgl.glfw.GLFW;
 import org.lwjgl.glfw.GLFWCharModsCallback;
@@ -47,7 +47,7 @@ final class UiTestSelfChecks {
     private List<String> grabbedOnOpen = List.of();
 
     @Override
-    public Identifier id() {
+    public ResourceLocation id() {
       return Mantle.getResource("input_isolation");
     }
 
@@ -64,7 +64,7 @@ final class UiTestSelfChecks {
     @Override
     public void open(UiTestContext ctx) {
       Minecraft mc = ctx.mc();
-      long window = mc.getWindow().handle();
+      long window = mc.getWindow().getWindow();
       // vanilla grabs the cursor on setScreen(null) and on a click in the world, but only while the window is active
       focusCallback(window).invoke(window, true);
       mc.setScreen(null);
@@ -92,6 +92,15 @@ final class UiTestSelfChecks {
 
     @Override
     public void close(UiTestContext ctx) {
+      try {
+        check(ctx);
+      } finally {
+        // this line's harness has no UiTestScenario#cleanup: release here, after the checks read the state, also when they fail
+        release(ctx);
+      }
+    }
+
+    private void check(UiTestContext ctx) {
       Minecraft mc = ctx.mc();
       LocalPlayer player = ctx.player();
       List<String> problems = new ArrayList<>();
@@ -126,17 +135,16 @@ final class UiTestSelfChecks {
       if (mc.mouseHandler.isMouseGrabbed()) {
         problems.add("the mouse handler grabbed the cursor");
       }
-      int mode = GLFW.glfwGetInputMode(mc.getWindow().handle(), GLFW.GLFW_CURSOR);
+      int mode = GLFW.glfwGetInputMode(mc.getWindow().getWindow(), GLFW.GLFW_CURSOR);
       if (mode != GLFW.GLFW_CURSOR_NORMAL) {
         problems.add("the cursor input mode is " + mode + ", not normal");
       }
       return problems;
     }
 
-    @Override
-    public void cleanup(UiTestContext ctx) {
+    private static void release(UiTestContext ctx) {
       Minecraft mc = ctx.mc();
-      long window = mc.getWindow().handle();
+      long window = mc.getWindow().getWindow();
       // release what was pressed, then report the real focus again
       mouseButtonCallback(window).invoke(window, GLFW.GLFW_MOUSE_BUTTON_LEFT, GLFW.GLFW_RELEASE, 0);
       GLFWKeyCallback key = keyCallback(window);
@@ -163,7 +171,7 @@ final class UiTestSelfChecks {
     private static final int FILL_TOLERANCE = 8;
 
     @Override
-    public Identifier id() {
+    public ResourceLocation id() {
       return Mantle.getResource("progress_hidden");
     }
 
@@ -188,6 +196,15 @@ final class UiTestSelfChecks {
 
     @Override
     public void close(UiTestContext ctx) {
+      try {
+        check(ctx);
+      } finally {
+        // this line's harness has no UiTestScenario#cleanup: close the screen here, also when a check fails
+        ctx.mc().setScreen(null);
+      }
+    }
+
+    private void check(UiTestContext ctx) {
       requireSolidScreen(ctx);
       List<String> problems = new ArrayList<>();
       try (NativeImage image = RenderTargetCapture.capture(ctx.mc().getMainRenderTarget(), false)) {
@@ -206,11 +223,6 @@ final class UiTestSelfChecks {
       if (!problems.isEmpty()) {
         throw new IllegalStateException(String.join("; ", problems));
       }
-    }
-
-    @Override
-    public void cleanup(UiTestContext ctx) {
-      ctx.mc().setScreen(null);
     }
 
     private static void requireSolidScreen(UiTestContext ctx) {

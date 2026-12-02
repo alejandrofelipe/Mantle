@@ -6,7 +6,8 @@ import net.neoforged.neoforge.client.event.RenderFrameEvent;
 import net.neoforged.neoforge.client.event.RenderGuiEvent;
 import net.neoforged.neoforge.client.event.ScreenEvent;
 import net.neoforged.neoforge.common.NeoForge;
-import org.jspecify.annotations.Nullable;
+
+import javax.annotation.Nullable;
 
 /**
  * Shows the suite's progress while it runs: a thin vertical bar on the left edge of the window, colored like the XP bar and filling up
@@ -17,7 +18,7 @@ import org.jspecify.annotations.Nullable;
  * ({@link #lastFrameClean()}); the capture fails if the frame it reads still had the bar ({@link #checkCapture()}). A scenario's
  * {@code close} runs in the same client tick as the capture, before any other frame is rendered, so its render target reads see the
  * same clean frame. The bar is drawn as the last GUI element: after the HUD layers ({@link RenderGuiEvent.Post}) with no screen open,
- * else after the screen ({@link ScreenEvent.Render.Post}), in a new stratum so it draws over blur and tooltips.
+ * else after the screen ({@link ScreenEvent.Render.Post}), lifted above blur and tooltips by its depth ({@link #Z}).
  */
 final class UiTestProgress {
   /** XP bar colors: the bright green of the filled part and of the level number (also the self-check's control), a dark track, a black outline */
@@ -26,6 +27,8 @@ final class UiTestProgress {
   private static final int OUTLINE = 0xFF000000;
   /** Bar geometry in GUI pixels: left edge, width including the outline, top and bottom margins */
   private static final int LEFT = 1, WIDTH = 4, TOP = 12, BOTTOM = 4;
+  /** GUI depth of the bar, above tooltips (z 400) and within the GUI projection's depth range */
+  private static final float Z = 1000;
   /** Frames between title refreshes: vanilla resets the title on screen changes ({@code Minecraft#updateTitle}) and this line's GLFW cannot read it back */
   private static final int TITLE_REFRESH_FRAMES = 20;
 
@@ -107,7 +110,9 @@ final class UiTestProgress {
     if (!active || hidden) {
       return;
     }
-    graphics.nextStratum();
+    // this line draws the GUI immediately with depth testing: lift the bar above everything a screen draws (tooltips sit at z 400)
+    graphics.pose().pushPose();
+    graphics.pose().translate(0, 0, Z);
     int bottom = graphics.guiHeight() - BOTTOM;
     graphics.fill(LEFT, TOP, LEFT + WIDTH, bottom, OUTLINE);
     graphics.fill(LEFT + 1, TOP + 1, LEFT + WIDTH - 1, bottom - 1, TRACK);
@@ -115,6 +120,7 @@ final class UiTestProgress {
     int filled = inner * current / total;
     graphics.fill(LEFT + 1, bottom - 1 - filled, LEFT + WIDTH - 1, bottom - 1, FILL);
     graphics.drawString(Minecraft.getInstance().font, (current + 1) + "/" + total, LEFT, 2, FILL, true);
+    graphics.pose().popPose();
     barThisFrame = true;
   }
 

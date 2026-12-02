@@ -59,6 +59,12 @@ public record UiTestContext(Minecraft mc) {
     setMouse(0, 0);
   }
 
+  /** Moves the game's mouse to the given GUI coordinates; suite internal (the input isolation self-check) */
+  void moveMouse(double guiX, double guiY) {
+    Window window = mc.getWindow();
+    setMouse(guiX * window.getScreenWidth() / window.getGuiScaledWidth(), guiY * window.getScreenHeight() / window.getGuiScaledHeight());
+  }
+
   /** Moves the mouse to the window center, where each scenario starts; suite internal (the OS cursor is isolated, see UiTestInput) */
   void centerMouse() {
     Window window = mc.getWindow();

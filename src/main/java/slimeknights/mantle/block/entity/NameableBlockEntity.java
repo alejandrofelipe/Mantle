@@ -30,7 +30,8 @@ public abstract class NameableBlockEntity extends MantleBlockEntity implements I
 	@Override
 	protected void loadAdditional(CompoundTag tags, HolderLookup.Provider registries) {
 		super.loadAdditional(tags, registries);
-		tags.getString(TAG_CUSTOM_NAME).ifPresent(name -> this.customName = Component.Serializer.fromJson(name, registries));
+		// saving skips a missing name, so no tag means no name (a client copy may still hold the previous one)
+		this.customName = tags.getString(TAG_CUSTOM_NAME).map(name -> Component.Serializer.fromJson(name, registries)).orElse(null);
 	}
 
 	@Override

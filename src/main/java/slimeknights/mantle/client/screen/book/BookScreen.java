@@ -445,8 +445,6 @@ public class BookScreen extends Screen {
 
   @Override
   public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
-    super.keyPressed(keyCode, scanCode, modifiers);
-
     switch (keyCode) {
       case GLFW.GLFW_KEY_LEFT, GLFW.GLFW_KEY_A -> {
         previousPage();

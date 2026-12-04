@@ -70,7 +70,10 @@ pwsh -NoProfile -File "...\Invoke-Battery.ps1" -Repo "...\tinkers" -Tier 4
     after another refresh; without one (a broken mod state of its own) it is red at once (`CLIENT STUCK AT STARTUP`), no retry.
     A failed refresh is an environment failure and the client is not started. The lock is released after the step and in the
     run's `finally` (errors, Ctrl+C).
-  - A lock owner that runs but whose start time cannot be read (a system process) counts as the owner, not as stale.
+  - Start times come from `Get-Process`, else `Win32_Process.CreationDate` (readable for system processes without elevation). A
+    lock whose recorded PID now runs with another or an unreadable start time is stale (the owner is a battery pwsh of this user,
+    whose start time is always readable; e.g. a lock left before a reboot whose PID became a service); a live PID with no recorded
+    start time counts as the owner.
   - Not covered: a Gradle command started by hand (outside the battery) does not look at the lock. COMMANDS.md "Shared asset
     index" has the rule for hand runs and the manual recovery.
 - **Pre-flight** (refuses with exit 2): a leftover `java`/`cmd`/… process of the project sweep filter whose command line

@@ -161,9 +161,15 @@ try {
     Set-Content -LiteralPath $lockPath -Value $reused -NoNewline
     Assert-True 'lock: a live PID with another start time (PID reused) is stale' ((Read-UitestLock $lockPath).state -eq 'stale') (Read-UitestLock $lockPath | ConvertTo-Json -Compress)
   } finally { Stop-Tree $holder.Id }
-  # PID 4 (System) exists but its start time cannot be read by a user process: held, not stale
+  # PID 4 (System) exists; Get-Process cannot read its start time without elevation, Win32_Process.CreationDate can. A lock left
+  # by a dead battery whose PID now belongs to a system process (e.g. after a reboot) must be stale, not hold every battery
   Set-Content -LiteralPath $lockPath -Value '{"pid":4,"processStartTicks":1,"repo":"C:\\sys","startedAt":"2026-12-04T10:00:00"}' -NoNewline
-  Assert-True 'lock: an owner that exists but whose start time is unreadable => held (other), not stale' ((Read-UitestLock $lockPath).state -eq 'other') (Read-UitestLock $lockPath | ConvertTo-Json -Compress)
+  Assert-True 'lock: a recorded owner whose PID is now a system process => stale (CreationDate fallback / unreadable start)' ((Read-UitestLock $lockPath).state -eq 'stale') (Read-UitestLock $lockPath | ConvertTo-Json -Compress)
+  $sys = & (Get-Module Battery) { Get-ProcessStart 4 }
+  Assert-True 'process start: PID 4 has a start time through Win32_Process.CreationDate' ($null -ne $sys.ticks) ($sys | ConvertTo-Json -Compress)
+  # no start ticks recorded (old lock format) and the PID runs: held
+  Set-Content -LiteralPath $lockPath -Value '{"pid":4,"processStartTicks":null,"repo":"C:\\sys","startedAt":"2026-12-04T10:00:00"}' -NoNewline
+  Assert-True 'lock: a live owner with no recorded start time => held (other)' ((Read-UitestLock $lockPath).state -eq 'other') (Read-UitestLock $lockPath | ConvertTo-Json -Compress)
   $dead = Start-Process -FilePath cmd.exe -ArgumentList '/c', 'exit 0' -WindowStyle Hidden -PassThru
   $dead.WaitForExit()
   Set-Content -LiteralPath $lockPath -Value ('{"pid":' + $dead.Id + ',"processStartTicks":null,"repo":"C:\\gone\\tinkers","startedAt":"2026-12-04T10:00:00"}') -NoNewline

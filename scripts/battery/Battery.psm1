@@ -141,8 +141,11 @@ function Get-PairProcesses([string]$PairRoot, [int[]]$ExcludeIds = @()) {
 }
 
 # stops a process and its children (children first), so a swept cmd does not leave its java/ping child behind
-function Stop-ProcessTree([int]$Id) {
-  Get-CimInstance Win32_Process -Filter "ParentProcessId=$Id" -ErrorAction SilentlyContinue | ForEach-Object { Stop-ProcessTree $_.ProcessId }
+function Stop-ProcessTree([int]$Id, [System.Collections.Generic.HashSet[int]]$Visited = $null) {
+  # a visited set: a PPID cycle (reused PIDs) must not recurse forever or reach this battery itself
+  if ($null -eq $Visited) { $Visited = [System.Collections.Generic.HashSet[int]]::new(); [void]$Visited.Add($PID) }
+  if (-not $Visited.Add($Id)) { return }
+  Get-CimInstance Win32_Process -Filter "ParentProcessId=$Id" -ErrorAction SilentlyContinue | ForEach-Object { Stop-ProcessTree $_.ProcessId $Visited }
   Stop-Process -Id $Id -Force -ErrorAction SilentlyContinue
 }
 
@@ -206,13 +209,20 @@ function Get-UitestLockPath([string]$Override) {
   return (Join-Path $env:LOCALAPPDATA 'NewTinkers\uitest.lock')
 }
 
-# a process identity that survives PID reuse: exists, and its start time in UTC ticks ($null when it cannot be read, e.g. a
-# system process)
+# a process identity that survives PID reuse: exists, and its start time in UTC ticks. Get-Process leaves StartTime empty for
+# system processes without elevation (PID 4, svchost, lsass); Win32_Process.CreationDate is readable for them, so it is the
+# fallback. ticks stays $null only when neither can be read.
 function Get-ProcessStart([int]$Id) {
   $p = Get-Process -Id $Id -ErrorAction SilentlyContinue
   if (-not $p) { return [ordered]@{ exists = $false; ticks = $null } }
   $ticks = $null
   try { $start = $p.StartTime; if ($null -ne $start) { $ticks = $start.ToUniversalTime().Ticks } } catch { }
+  if ($null -eq $ticks) {
+    try {
+      $c = Get-CimInstance Win32_Process -Filter "ProcessId=$Id" -ErrorAction Stop
+      if ($c -and $c.CreationDate) { $ticks = $c.CreationDate.ToUniversalTime().Ticks }
+    } catch { }
+  }
   return [ordered]@{ exists = $true; ticks = $ticks }
 }
 
@@ -246,7 +256,11 @@ function Read-UitestLock([string]$Path) {
   $recorded = if ($names -contains 'processStartTicks' -and $null -ne $info.processStartTicks) { [long]$info.processStartTicks } else { $null }
   $start = Get-ProcessStart $owner
   if (-not $start.exists) { $out.state = 'stale'; $out.reason = "owner PID $owner is not running" }
-  elseif ($null -eq $start.ticks) { $out.reason = "owner PID $owner runs; its start time is unreadable, so it counts as the owner" }
+  elseif ($null -eq $start.ticks -and $null -ne $recorded) {
+    # the owner is a battery pwsh of this user, whose start time is always readable: an unreadable one is another process
+    $out.state = 'stale'; $out.reason = "PID $owner runs but its start time is unreadable, so it is not the battery that wrote the lock"
+  }
+  elseif ($null -eq $start.ticks) { $out.reason = "owner PID $owner runs; no start time recorded or readable, so it counts as the owner" }
   elseif ($null -ne $recorded -and $recorded -ne $start.ticks) { $out.state = 'stale'; $out.reason = "PID $owner now belongs to another process" }
   elseif ($owner -eq $PID) { $out.state = 'mine' }
   return $out

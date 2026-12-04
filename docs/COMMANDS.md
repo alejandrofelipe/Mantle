@@ -654,15 +654,16 @@ of 3910 objects missing mid-run; a Mantle `build` on 1.21.5 failed in `DownloadA
 
 - **`Invoke-Battery` guards it** (details in `scripts/battery/README.md`): a machine-wide **uitest lock** at
   `%LOCALAPPDATA%\NewTinkers\uitest.lock` (JSON: owner `pid`, `processStartTicks`, `repo`, `startedAt`); every Gradle step waits
-  while another process holds it; a uitest step takes it, waits for other checkouts' Gradle/Minecraft JVMs to end, reruns the
-  line's `DownloadAssets` and runs the client under a watchdog that kills it on those lines (one retry when an asset object was
-  missing: an environment failure, not a test result).
+  while another process holds it; a uitest step takes it, waits for other checkouts' Gradle runs to end (before the retry too),
+  reruns the line's `DownloadAssets` and runs the client under a watchdog that kills it on those lines (found by process tree;
+  the whole `gradlew` tree when needed) with one retry when an asset object was missing: an environment failure, not a test
+  result.
 - **A Gradle command started by hand** (outside the battery: a `runData` on a pre-M5 line, a manual `runClientUiTest`, a
   `build` in another worktree) does not see the lock. Before starting one, check it, and do not start Gradle while another
   process holds it:
   ```powershell
   $lock = Join-Path $env:LOCALAPPDATA 'NewTinkers\uitest.lock'
-  if (Test-Path $lock) { $l = Get-Content $lock -Raw | ConvertFrom-Json; if (Get-Process -Id $l.pid -ErrorAction SilentlyContinue) { "held by PID $($l.pid) ($($l.repo)) since $($l.startedAt): wait" } else { 'stale (owner gone): free' } } else { 'free' }
+  if (Test-Path $lock) { $l = try { Get-Content $lock -Raw -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop } catch { $null }; if (-not $l) { 'being written or unreadable: wait a few seconds and check again' } elseif (Get-Process -Id $l.pid -ErrorAction SilentlyContinue) { "held by PID $($l.pid) ($($l.repo)) since $($l.startedAt): wait" } else { 'stale (owner gone): free' } } else { 'free' }
   ```
   A hand-run uitest client on a line whose last Gradle run was another version's needs the refresh below first.
 - **Manual recovery** (a client stuck on `Failed to open pack …assets\objects` / `broken mod state`, or `DownloadAssets` failing
@@ -950,7 +951,7 @@ not after every change. Rationale and measurements:
 > # classes, tier, uitest slice, carry-forward verdict and the exact commands of a range (exit code = tier; one commit C = C^..C)
 > pwsh -NoProfile -File "C:\Users\aleja\DEV\New Tinkers\repo\scripts\verify-tier\Get-VerificationTier.ps1" -Repo "<checkout>" -Range <A..B> [-DatagenIdentical]
 > # run a tier: pre-flight, Gradle steps in order, stop at the first failure, failed-only commands, sweep, build\battery\<sha>.json
-> pwsh -NoProfile -File "C:\Users\aleja\DEV\New Tinkers\repo\scripts\battery\Invoke-Battery.ps1" -Repo "<checkout>" -Tier <0-4> [-Tags a,b] [-Only id,...] [-GameTest] [-Datagen] [-Vulkan] [-DryRun] [-LockTimeoutSeconds n] [-JvmWaitSeconds n] [-SkipJvmWait]
+> pwsh -NoProfile -File "C:\Users\aleja\DEV\New Tinkers\repo\scripts\battery\Invoke-Battery.ps1" -Repo "<checkout>" -Tier <0-4> [-Tags a,b] [-Only id,...] [-GameTest] [-Datagen] [-Vulkan] [-DryRun] [-LockTimeoutSeconds n] [-JvmWaitSeconds n] [-SkipJvmWait] [-WatchdogGraceSeconds n]
 > # pick commits onto release-line worktrees (R5): class per commit, stop at the first conflict, tier per line
 > pwsh -NoProfile -File "C:\Users\aleja\DEV\New Tinkers\repo\scripts\backport\Invoke-Backport.ps1" -Source "<checkout>" -Commits <shas|A..B> -Lines <line,...> [-DryRun] [-AbortOnConflict] [-AllowLocalChanges]
 > ```

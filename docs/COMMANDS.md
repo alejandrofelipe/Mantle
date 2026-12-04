@@ -641,6 +641,40 @@ when they fail.
 > **Screen must be unlocked.** If the Windows session is locked, GL window creation fails in `glfwCreateWindow`
 > (`atio6axx.dll`, AMD driver) and the client never boots. That is the lock, not a flake — unlock and rerun.
 
+#### Shared asset index (one NeoGradle cache for every line)
+
+NeoGradle keeps **one** `%GRADLE_USER_HOME%\caches\minecraft\assets\indexes\asset-index.json` plus `assets\objects`
+(`mergesDirectory=false`) for every Minecraft version (here `C:\Users\aleja\scoop\apps\gradle\current\.gradle\caches\minecraft\assets`).
+Any Gradle run of a checkout on **another** Minecraft version (`runData`, `runGameTestServer`, a `build` that runs
+`DownloadAssets`, a client) rewrites the index and deletes the other versions' objects, at any time. A uitest client starting
+meanwhile logs `Failed to open pack …assets\objects\<hash>` (`NoSuchFileException`), `Minecraft#clearResourcePacksOnError`
+reloads, NeoForge common setup runs twice (`A command suggestion provider is already registered with the name 'mantle:registry'`,
+then `… to a broken mod state`) and the client **sits on the error screen forever** (seen 2026-12-04 on 1.21.10 and 1.21.8, 3872
+of 3910 objects missing mid-run; a Mantle `build` on 1.21.5 failed in `DownloadAssets` for the same reason).
+
+- **`Invoke-Battery` guards it** (details in `scripts/battery/README.md`): a machine-wide **uitest lock** at
+  `%LOCALAPPDATA%\NewTinkers\uitest.lock` (JSON: owner `pid`, `processStartTicks`, `repo`, `startedAt`); every Gradle step waits
+  while another process holds it; a uitest step takes it, waits for other checkouts' Gradle/Minecraft JVMs to end, reruns the
+  line's `DownloadAssets` and runs the client under a watchdog that kills it on those lines (one retry when an asset object was
+  missing: an environment failure, not a test result).
+- **A Gradle command started by hand** (outside the battery: a `runData` on a pre-M5 line, a manual `runClientUiTest`, a
+  `build` in another worktree) does not see the lock. Before starting one, check it, and do not start Gradle while another
+  process holds it:
+  ```powershell
+  $lock = Join-Path $env:LOCALAPPDATA 'NewTinkers\uitest.lock'
+  if (Test-Path $lock) { $l = Get-Content $lock -Raw | ConvertFrom-Json; if (Get-Process -Id $l.pid -ErrorAction SilentlyContinue) { "held by PID $($l.pid) ($($l.repo)) since $($l.startedAt): wait" } else { 'stale (owner gone): free' } } else { 'free' }
+  ```
+  A hand-run uitest client on a line whose last Gradle run was another version's needs the refresh below first.
+- **Manual recovery** (a client stuck on `Failed to open pack …assets\objects` / `broken mod state`, or `DownloadAssets` failing
+  in a `build`): stop the stuck client JVM, make sure no other checkout's Gradle run is active, then refill the index for the
+  line from its checkout (`repo` or `tinkers`) and rerun once:
+  ```powershell
+  # the task name: the newest build\neoForm\neoFormJoined<minecraft_version>-* folder of the checkout + "DownloadAssets"
+  # (26.2: neoFormJoined26.2-2DownloadAssets; 1.21.10: neoFormJoined1.21.10-20251010.172816DownloadAssets)
+  $env:JAVA_HOME = "C:\Users\aleja\scoop\apps\temurin25-jdk\current"; & "<checkout>\gradlew.bat" -p "<checkout>" neoFormJoined26.2-2DownloadAssets --rerun "-Pnet.neoforged.gradle.caching.enabled=false"
+  ```
+  Without the property NeoGradle's execution cache skips the download (UP-TO-DATE). Java 21 on the 1.21.x lines.
+
 **Deterministic environment.** While the suite is active the MUSIC sound source is muted (set to 0 in this run
 dir's `options.txt`; sound effects stay on) and mobs are disabled: at world load the server turns off the game rules
 `spawn_mobs`/`spawn_patrols`/`spawn_wandering_traders`/`spawn_phantoms` (1.21.11 `gamerules` ids; before 1.21.11
@@ -916,14 +950,16 @@ not after every change. Rationale and measurements:
 > # classes, tier, uitest slice, carry-forward verdict and the exact commands of a range (exit code = tier; one commit C = C^..C)
 > pwsh -NoProfile -File "C:\Users\aleja\DEV\New Tinkers\repo\scripts\verify-tier\Get-VerificationTier.ps1" -Repo "<checkout>" -Range <A..B> [-DatagenIdentical]
 > # run a tier: pre-flight, Gradle steps in order, stop at the first failure, failed-only commands, sweep, build\battery\<sha>.json
-> pwsh -NoProfile -File "C:\Users\aleja\DEV\New Tinkers\repo\scripts\battery\Invoke-Battery.ps1" -Repo "<checkout>" -Tier <0-4> [-Tags a,b] [-Only id,...] [-GameTest] [-Datagen] [-Vulkan] [-DryRun]
+> pwsh -NoProfile -File "C:\Users\aleja\DEV\New Tinkers\repo\scripts\battery\Invoke-Battery.ps1" -Repo "<checkout>" -Tier <0-4> [-Tags a,b] [-Only id,...] [-GameTest] [-Datagen] [-Vulkan] [-DryRun] [-LockTimeoutSeconds n] [-JvmWaitSeconds n] [-SkipJvmWait]
 > # pick commits onto release-line worktrees (R5): class per commit, stop at the first conflict, tier per line
 > pwsh -NoProfile -File "C:\Users\aleja\DEV\New Tinkers\repo\scripts\backport\Invoke-Backport.ps1" -Source "<checkout>" -Commits <shas|A..B> -Lines <line,...> [-DryRun] [-AbortOnConflict] [-AllowLocalChanges]
 > ```
 > The rules (class patterns, DATAGEN allow-list, area map) live in `scripts/verify-tier/tier-rules.psd1`; keep it, the tables
 > below and the strategy's §5.2 in step. `Invoke-Battery` refuses to start while a process of the same checkout pair is alive or,
 > before a uitest step, while the session looks locked (input desktop not `Default` or `LogonUI.exe` running; verified only in
-> the unlocked state on this machine, see `scripts/battery/README.md`).
+> the unlocked state on this machine, see `scripts/battery/README.md`). Each Gradle step waits while another battery holds the
+> machine-wide uitest lock, and each uitest step takes it, refreshes the line's assets and runs under a watchdog
+> ([Shared asset index](#shared-asset-index-one-neogradle-cache-for-every-line)); hand-run Gradle commands check the lock first.
 
 ### The tiers
 
@@ -1055,7 +1091,7 @@ failing ids, the log excerpt and the PNG, then classify:
 
 | Class | Signs | First experiment |
 |---|---|---|
-| Environment | client or server died before the suite started; `atio6axx`; missing assets; a stale NeoGradle cache path | the troubleshooting table below; fix the environment, do not count it as a test result, do not retry in a loop |
+| Environment | client or server died before the suite started; `atio6axx`; missing assets (`Failed to open pack …assets\objects`, then `mantle:registry` already registered / `broken mod state`: the shared asset index, `Invoke-Battery` kills the client and retries once itself); a stale NeoGradle cache path | the troubleshooting table below and [Shared asset index](#shared-asset-index-one-neogradle-cache-for-every-line); fix the environment, do not count it as a test result, do not retry in a loop |
 | Test defect | passes alone / fails in order; value near its limit; red on an unrelated diff | the failed-only rerun below |
 | Product regression | red after a diff that touches the area; the guard was green at the previous tag | narrowest reproduction, then the diff |
 | Pre-existing product bug | the same guard is red on the previous tag or line | record it; it is a new item, not part of this round, unless it blocks the guard |
@@ -1126,7 +1162,7 @@ in the round.
 | `cd: permission denied` prompt | `cd` in a compound Bash command | Use the absolute `GW` form with `-p`, or `Set-Location` in PowerShell |
 | uitest client dies in `glfwCreateWindow` / `atio6axx.dll` before the menu | Windows session locked (no usable display for GL) | Unlock the screen and rerun once — not a flake to retry in a loop. One failure is enough to diagnose; six retries on 2026-11-18 changed nothing. See [Red runs](#red-runs) |
 | A blocking error dialog at start on Vulkan (`glfwCreateWindowSurface` failed) | NeoForge 26.2.0.95 takes over FML's early loading window (an OpenGL context) whatever the backend | `earlyWindowControl = false` in the run dir's `config/fml.toml` (every `runClientUiTest` run sets it) |
-| `Failed to open pack …\assets\objects\<hash>`, `Missing sound for event` or untranslated keys in a dev run | The shared NeoGradle asset cache (`caches/minecraft/assets`) misses objects of the index (26.2: 37 of index 32, refilled 2026-11-29) | `GW neoFormJoined26.2-2DownloadAssets --rerun "-Pnet.neoforged.gradle.caching.enabled=false"` (from `repo`; without the property NeoGradle's own execution cache skips the download and the task reports UP-TO-DATE) |
+| `Failed to open pack …\assets\objects\<hash>`, `Missing sound for event` or untranslated keys in a dev run; a client stuck on the error screen after `mantle:registry` already registered / `broken mod state` | The shared NeoGradle asset cache (`caches/minecraft/assets`, one index for every Minecraft version) misses objects of the index: another checkout's Gradle run on another version rewrote it (26.2: 37 of index 32, refilled 2026-11-29; 1.21.8/1.21.10 2026-12-04) | `GW neoFormJoined26.2-2DownloadAssets --rerun "-Pnet.neoforged.gradle.caching.enabled=false"` from the line's checkout (the task name per line and the uitest lock rule: [Shared asset index](#shared-asset-index-one-neogradle-cache-for-every-line); without the property NeoGradle's own execution cache skips the download and the task reports UP-TO-DATE) |
 | `:neoFormTransformSource` fails with `NoSuchFileException` on a `…\.gradle\…client-extra.jar` of another (deleted) worktree, in a new worktree | NeoGradle's shared execution cache entry `%GRADLE_USER_HOME%\caches\ng_execute\<hash>\libraries.txt` (here `C:\Users\aleja\scoop\apps\gradle\current\.gradle\caches\ng_execute`) keeps the absolute library paths of the worktree that first filled it, and the new worktree reuses it (found in the 1.21.1 backport) | Do **not** delete the entry: NeoGradle 7.1.38 then fails with an NPE in `ListLibraries`. Rewrite the stale worktree path inside that `libraries.txt` to the new worktree's, and delete the worktree's own `build\neoForm\neoFormJoined<version>\steps\listLibraries\libraries.txt` so it regenerates |
 
 ---

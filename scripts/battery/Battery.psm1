@@ -206,15 +206,18 @@ function Get-UitestLockPath([string]$Override) {
   return (Join-Path $env:LOCALAPPDATA 'NewTinkers\uitest.lock')
 }
 
-# a process identity that survives PID reuse: the start time in UTC ticks ($null when the process is gone)
-function Get-ProcessStartTicks([int]$Id) {
+# a process identity that survives PID reuse: exists, and its start time in UTC ticks ($null when it cannot be read, e.g. a
+# system process)
+function Get-ProcessStart([int]$Id) {
   $p = Get-Process -Id $Id -ErrorAction SilentlyContinue
-  if (-not $p) { return $null }
-  try { return $p.StartTime.ToUniversalTime().Ticks } catch { return $null }
+  if (-not $p) { return [ordered]@{ exists = $false; ticks = $null } }
+  $ticks = $null
+  try { $start = $p.StartTime; if ($null -ne $start) { $ticks = $start.ToUniversalTime().Ticks } } catch { }
+  return [ordered]@{ exists = $true; ticks = $ticks }
 }
 
 function New-UitestLockContent([int]$OwnerPid, [string]$Repo) {
-  return ([ordered]@{ pid = $OwnerPid; processStartTicks = (Get-ProcessStartTicks $OwnerPid); repo = $Repo; startedAt = (Get-Date).ToString('o') } | ConvertTo-Json -Compress)
+  return ([ordered]@{ pid = $OwnerPid; processStartTicks = (Get-ProcessStart $OwnerPid).ticks; repo = $Repo; startedAt = (Get-Date).ToString('o') } | ConvertTo-Json -Compress)
 }
 
 # the lock as seen by this process: $null when free, else state 'mine' | 'other' | 'stale' (owner gone, PID reused, or a file
@@ -241,9 +244,10 @@ function Read-UitestLock([string]$Path) {
   $out = [ordered]@{ state = 'other'; pid = $owner; repo = $(if ($names -contains 'repo') { [string]$info.repo } else { '' })
     startedAt = $(if ($names -contains 'startedAt') { [string]$info.startedAt } else { '' }); raw = $raw; reason = '' }
   $recorded = if ($names -contains 'processStartTicks' -and $null -ne $info.processStartTicks) { [long]$info.processStartTicks } else { $null }
-  $ticks = Get-ProcessStartTicks $owner
-  if ($null -eq $ticks) { $out.state = 'stale'; $out.reason = "owner PID $owner is not running" }
-  elseif ($null -ne $recorded -and $recorded -ne $ticks) { $out.state = 'stale'; $out.reason = "PID $owner now belongs to another process" }
+  $start = Get-ProcessStart $owner
+  if (-not $start.exists) { $out.state = 'stale'; $out.reason = "owner PID $owner is not running" }
+  elseif ($null -eq $start.ticks) { $out.reason = "owner PID $owner runs; its start time is unreadable, so it counts as the owner" }
+  elseif ($null -ne $recorded -and $recorded -ne $start.ticks) { $out.state = 'stale'; $out.reason = "PID $owner now belongs to another process" }
   elseif ($owner -eq $PID) { $out.state = 'mine' }
   return $out
 }
@@ -325,36 +329,82 @@ function Test-CommandLineUnder([string]$CommandLine, [string]$PairRoot) {
   return ([string]$CommandLine -replace '/', '\').IndexOf($needle, [StringComparison]::OrdinalIgnoreCase) -ge 0
 }
 
-# Gradle / NeoGradle JVMs of other checkouts (the project sweep filter on java/javaw, minus this pair): any of them may rewrite
-# the shared asset index. A launcher game (PrismLauncher) does not use the NeoGradle cache and is left out.
-function Get-OtherCheckoutJvms([string]$PairRoot, $Processes = $null) {
+# the processes below $RootPid (children, grandchildren, ...), from one process snapshot
+function Get-DescendantProcesses([int]$RootPid, $Processes) {
+  $byParent = @{}
+  foreach ($p in @($Processes)) { $k = [int]$p.ParentProcessId; if (-not $byParent.ContainsKey($k)) { $byParent[$k] = New-Object System.Collections.Generic.List[object] }; $byParent[$k].Add($p) }
+  $out = New-Object System.Collections.Generic.List[object]
+  $seen = @{ $RootPid = $true }
+  $queue = New-Object System.Collections.Generic.Queue[int]
+  $queue.Enqueue($RootPid)
+  while ($queue.Count) {
+    $id = $queue.Dequeue()
+    if (-not $byParent.ContainsKey($id)) { continue }
+    foreach ($c in $byParent[$id]) {
+      $cid = [int]$c.ProcessId
+      if ($seen.ContainsKey($cid)) { continue }
+      $seen[$cid] = $true; $out.Add($c); $queue.Enqueue($cid)
+    }
+  }
+  return $out.ToArray()
+}
+
+# Gradle / NeoGradle processes of other checkouts: java/javaw with gradle|neoforge|minecraft in the command line, and cmd.exe
+# running a gradlew.bat (a run that has not started its JVM yet), not under this pair and not below this battery ($OwnerPid):
+# any of them may rewrite the shared asset index. A launcher game (PrismLauncher) does not use the NeoGradle cache and is left out.
+function Get-OtherCheckoutJvms([string]$PairRoot, $Processes = $null, [int]$OwnerPid = $PID) {
   if ($null -eq $Processes) { $Processes = Get-CimInstance Win32_Process }
+  $mine = @{}
+  foreach ($d in @(Get-DescendantProcesses $OwnerPid $Processes)) { $mine[[int]$d.ProcessId] = $true }
   return @($Processes | Where-Object {
-      $_.ProcessId -ne $PID -and $_.Name -match '^javaw?\.exe$' -and $_.CommandLine -match 'gradle|neoforge|minecraft' -and
+      $_.ProcessId -ne $PID -and -not $mine.ContainsKey([int]$_.ProcessId) -and
+      (($_.Name -match '^javaw?\.exe$' -and $_.CommandLine -match 'gradle|neoforge|minecraft') -or ($_.Name -eq 'cmd.exe' -and $_.CommandLine -match 'gradlew')) -and
       $_.CommandLine -notmatch 'PrismLauncher' -and -not (Test-CommandLineUnder $_.CommandLine $PairRoot)
     })
 }
 
-# the game JVM(s) of a run of this pair: java/javaw under the pair that is not Gradle itself (wrapper, daemon, worker)
-function Select-ClientJvm([string]$PairRoot, $Processes = $null) {
+# the cmd.exe processes running gradlew.bat that this battery ($OwnerPid) started (`& gradlew.bat` spawns one per run)
+function Get-GradlewRoots([int]$OwnerPid, $Processes = $null) {
   if ($null -eq $Processes) { $Processes = Get-CimInstance Win32_Process }
-  return @($Processes | Where-Object {
-      $_.Name -match '^javaw?\.exe$' -and (Test-CommandLineUnder $_.CommandLine $PairRoot) -and
-      $_.CommandLine -notmatch 'GradleWrapperMain|GradleDaemon|GradleWorkerMain|org\.gradle\.launcher\.'
-    })
+  return @($Processes | Where-Object { [int]$_.ParentProcessId -eq $OwnerPid -and $_.Name -eq 'cmd.exe' -and $_.CommandLine -match 'gradlew' })
 }
 
-# waits until no JVM of another checkout runs; a status line every StatusSeconds naming them
-function Wait-NoOtherCheckoutJvm([string]$PairRoot, [int]$TimeoutSeconds, [int]$PollSeconds = 10, [int]$StatusSeconds = 60) {
+# the game JVM(s) of this battery's run: the java/javaw below its gradlew.bat tree that is not Gradle itself (wrapper, daemon,
+# worker). Found by process tree, not command line: Gradle shortens a long client command line with a pathing jar.
+function Select-ClientJvm([int]$OwnerPid, $Processes = $null) {
+  if ($null -eq $Processes) { $Processes = Get-CimInstance Win32_Process }
+  $out = @()
+  foreach ($r in @(Get-GradlewRoots $OwnerPid $Processes)) {
+    $out += @(Get-DescendantProcesses ([int]$r.ProcessId) $Processes | Where-Object {
+        $_.Name -match '^javaw?\.exe$' -and $_.CommandLine -notmatch 'GradleWrapperMain|GradleDaemon|GradleWorkerMain|org\.gradle\.launcher\.'
+      })
+  }
+  return $out
+}
+
+# waits until no Gradle process of another checkout runs, confirmed by a second empty poll ConfirmSeconds later (a gradlew started
+# right after its battery saw the lock free is caught); a status line every StatusSeconds naming them. $Source (tests) replaces
+# the process snapshot.
+function Wait-NoOtherCheckoutJvm([string]$PairRoot, [int]$TimeoutSeconds, [int]$PollSeconds = 10, [int]$StatusSeconds = 60, [int]$ConfirmSeconds = 5, [scriptblock]$Source = $null) {
   $sw = [Diagnostics.Stopwatch]::StartNew()
   $lastStatus = -1e9
+  $polls = 0
+  $emptyOnce = $false
   while ($true) {
-    $others = @(Get-OtherCheckoutJvms $PairRoot)
+    $polls++
+    $snapshot = if ($Source) { & $Source } else { Get-CimInstance Win32_Process }
+    $others = @(Get-OtherCheckoutJvms $PairRoot @($snapshot))
     $list = @($others | ForEach-Object { "$($_.ProcessId) $($_.CommandLine.Substring(0, [Math]::Min(120, $_.CommandLine.Length)))" })
-    if ($others.Count -eq 0) { return [ordered]@{ waitedSeconds = [Math]::Round($sw.Elapsed.TotalSeconds, 1); timedOut = $false; blocking = @() } }
-    if ($sw.Elapsed.TotalSeconds -ge $TimeoutSeconds) { return [ordered]@{ waitedSeconds = [Math]::Round($sw.Elapsed.TotalSeconds, 1); timedOut = $true; blocking = $list } }
+    if ($others.Count -eq 0) {
+      if ($emptyOnce) { return [ordered]@{ waitedSeconds = [Math]::Round($sw.Elapsed.TotalSeconds, 1); timedOut = $false; blocking = @(); polls = $polls } }
+      $emptyOnce = $true
+      Start-Sleep -Seconds $ConfirmSeconds
+      continue
+    }
+    $emptyOnce = $false
+    if ($sw.Elapsed.TotalSeconds -ge $TimeoutSeconds) { return [ordered]@{ waitedSeconds = [Math]::Round($sw.Elapsed.TotalSeconds, 1); timedOut = $true; blocking = $list; polls = $polls } }
     if ($sw.Elapsed.TotalSeconds - $lastStatus -ge $StatusSeconds) {
-      Write-Host ("      waiting: {0} JVM(s) of other checkouts may rewrite the shared asset index; {1:0}s so far" -f $others.Count, $sw.Elapsed.TotalSeconds)
+      Write-Host ("      waiting: {0} Gradle process(es) of other checkouts may rewrite the shared asset index; {1:0}s so far" -f $others.Count, $sw.Elapsed.TotalSeconds)
       foreach ($l in $list) { Write-Host "        $l" }
       $lastStatus = $sw.Elapsed.TotalSeconds
     }
@@ -395,8 +445,11 @@ function Find-ClientFatalSignature([string[]]$Lines) {
 }
 
 # the watchdog: reads the client log written since $Since (an older file is the previous run's) as it grows; on a fatal signature
-# kills the client JVM(s) of the pair and returns the hit (killed = their PIDs); $null at TimeoutSeconds (0 = never)
-function Watch-ClientLog([string]$LogFile, [datetime]$Since, [string]$PairRoot, [int]$PollSeconds = 2, [int]$TimeoutSeconds = 0) {
+# kills the client JVM(s) below the battery's ($OwnerPid) gradlew.bat tree. When there is none, or that tree has not ended
+# GraceSeconds after the kill, it stops the whole gradlew.bat tree, so the battery never hangs holding the lock. Returns the hit
+# (killed = client PIDs, treeKilled / treeKilledPids), or $null at TimeoutSeconds (0 = never). $State (a synchronized hashtable)
+# gets hit = $true the moment a signature is seen.
+function Watch-ClientLog([string]$LogFile, [datetime]$Since, [int]$OwnerPid = $PID, [int]$PollSeconds = 2, [int]$TimeoutSeconds = 0, [int]$GraceSeconds = 30, $State = $null) {
   $sw = [Diagnostics.Stopwatch]::StartNew()
   $offset = 0L
   $pending = ''
@@ -422,11 +475,20 @@ function Watch-ClientLog([string]$LogFile, [datetime]$Since, [string]$PairRoot, 
         $hit = Find-ClientFatalSignature $complete
         if ($complete | Where-Object { $_ -match $assetObjectMissing } | Select-Object -First 1) { $assetSeen = $true }
         if ($hit) {
+          if ($null -ne $State) { $State['hit'] = $true }
           $hit.assetIndex = $assetSeen
-          $killed = @()
-          foreach ($p in @(Select-ClientJvm $PairRoot)) { Stop-ProcessTree $p.ProcessId; $killed += $p.ProcessId }
-          $hit['killed'] = $killed
           $hit['at'] = (Get-Date).ToString('o')
+          $killed = @()
+          foreach ($p in @(Select-ClientJvm $OwnerPid)) { Stop-ProcessTree $p.ProcessId; $killed += [int]$p.ProcessId }
+          $treePids = @()
+          if ($killed.Count) {
+            $grace = [Diagnostics.Stopwatch]::StartNew()
+            while ($grace.Elapsed.TotalSeconds -lt $GraceSeconds -and @(Get-GradlewRoots $OwnerPid).Count) { Start-Sleep -Seconds 1 }
+          }
+          foreach ($r in @(Get-GradlewRoots $OwnerPid)) { Stop-ProcessTree $r.ProcessId; $treePids += [int]$r.ProcessId }
+          $hit['killed'] = $killed
+          $hit['treeKilled'] = [bool]$treePids.Count
+          $hit['treeKilledPids'] = $treePids
           return $hit
         }
       }
@@ -439,5 +501,6 @@ function Watch-ClientLog([string]$LogFile, [datetime]$Since, [string]$PairRoot, 
 Export-ModuleMember -Function Get-UnitTestCounts, Get-GameTestCounts, Get-UiTestResults, Get-UiTestOrder, Get-FailedOnlyPlan,
   Get-UiTestPath, Test-SessionLocked, Get-PairProcesses, Stop-ProcessTree, Get-JarModsToml, Get-ClientLogFindings, Get-ClientLogHits,
   Get-UitestLockPath, New-UitestLockContent, Read-UitestLock, Enter-UitestLock, Exit-UitestLock, Wait-UitestLockFree,
-  Wait-UitestLockAcquired, Get-OtherCheckoutJvms, Select-ClientJvm, Wait-NoOtherCheckoutJvm, Get-DownloadAssetsTask,
+  Wait-UitestLockAcquired, Get-DescendantProcesses, Get-OtherCheckoutJvms, Get-GradlewRoots, Select-ClientJvm,
+  Wait-NoOtherCheckoutJvm, Get-DownloadAssetsTask,
   Find-ClientFatalSignature, Watch-ClientLog

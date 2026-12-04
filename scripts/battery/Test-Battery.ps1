@@ -101,22 +101,36 @@ try {
 
   # --- shared asset index guard: other checkouts' JVMs and the client JVM ---------------------------------------------------------
   $pairFx = 'C:\dev\New Tinkers'
+  # 200 = this battery: 201 cmd gradlew.bat -> 202 wrapper -> 203 single-use daemon -> 204 client (a pathing-jar classpath: no
+  # pair path in its command line); 205 its conhost. 300 = another battery whose client 108 runs under cmd 301.
   $procs = @(
-    [pscustomobject]@{ ProcessId = 101; Name = 'java.exe'; CommandLine = '"C:\jdk\bin\java.exe" -classpath "C:\Users\x\DEV\nt-bp-1218\tinkers\gradle\wrapper\gradle-wrapper.jar" org.gradle.wrapper.GradleWrapperMain runData' }
-    [pscustomobject]@{ ProcessId = 102; Name = 'java.exe'; CommandLine = '"C:\jdk\bin\java.exe" -cp C:\gradle\lib org.gradle.launcher.daemon.bootstrap.GradleDaemon 9.2.1' }
-    [pscustomobject]@{ ProcessId = 103; Name = 'java.exe'; CommandLine = '"C:\jdk\bin\java.exe" -classpath "C:\dev\New Tinkers\tinkers\gradle\wrapper\gradle-wrapper.jar" org.gradle.wrapper.GradleWrapperMain build' }
-    [pscustomobject]@{ ProcessId = 104; Name = 'javaw.exe'; CommandLine = 'javaw.exe @C:/dev/New Tinkers/tinkers/build/neoForm/args.txt minecraft' }
-    [pscustomobject]@{ ProcessId = 105; Name = 'java.exe'; CommandLine = 'java.exe -jar C:\tools\some-language-server.jar' }
-    [pscustomobject]@{ ProcessId = 106; Name = 'cmd.exe'; CommandLine = 'cmd /c "C:\Users\x\DEV\nt-bp-1215\tinkers\gradlew.bat" build' }
-    [pscustomobject]@{ ProcessId = 107; Name = 'javaw.exe'; CommandLine = '"C:\jdk\bin\javaw.exe" -Djava.library.path=C:\Users\x\AppData\Roaming\PrismLauncher\instances\1.21.1\natives net.minecraft.client.main.Main' }
-    [pscustomobject]@{ ProcessId = 108; Name = 'javaw.exe'; CommandLine = '"C:\jdk\bin\javaw.exe" -cp C:\Users\x\scoop\apps\gradle\current\.gradle\caches\neoforge.jar net.neoforged.devlaunch.Main C:\Users\x\DEV\nt-bp-12110\tinkers\run\clientUiTest' }
+    [pscustomobject]@{ ProcessId = 101; ParentProcessId = 90; Name = 'java.exe'; CommandLine = '"C:\jdk\bin\java.exe" -classpath "C:\Users\x\DEV\nt-bp-1218\tinkers\gradle\wrapper\gradle-wrapper.jar" org.gradle.wrapper.GradleWrapperMain runData' }
+    [pscustomobject]@{ ProcessId = 102; ParentProcessId = 101; Name = 'java.exe'; CommandLine = '"C:\jdk\bin\java.exe" -cp C:\gradle\lib org.gradle.launcher.daemon.bootstrap.GradleDaemon 9.2.1' }
+    [pscustomobject]@{ ProcessId = 103; ParentProcessId = 91; Name = 'java.exe'; CommandLine = '"C:\jdk\bin\java.exe" -classpath "C:\dev\New Tinkers\tinkers\gradle\wrapper\gradle-wrapper.jar" org.gradle.wrapper.GradleWrapperMain build' }
+    [pscustomobject]@{ ProcessId = 105; ParentProcessId = 92; Name = 'java.exe'; CommandLine = 'java.exe -jar C:\tools\some-language-server.jar' }
+    [pscustomobject]@{ ProcessId = 106; ParentProcessId = 93; Name = 'cmd.exe'; CommandLine = 'C:\WINDOWS\system32\cmd.exe /c ""C:\Users\x\DEV\nt-bp-1215\tinkers\gradlew.bat" -p C:\Users\x\DEV\nt-bp-1215\tinkers build"' }
+    [pscustomobject]@{ ProcessId = 109; ParentProcessId = 93; Name = 'cmd.exe'; CommandLine = 'cmd /c echo gradle build' }
+    [pscustomobject]@{ ProcessId = 107; ParentProcessId = 94; Name = 'javaw.exe'; CommandLine = '"C:\jdk\bin\javaw.exe" -Djava.library.path=C:\Users\x\AppData\Roaming\PrismLauncher\instances\1.21.1\natives net.minecraft.client.main.Main' }
+    [pscustomobject]@{ ProcessId = 301; ParentProcessId = 300; Name = 'cmd.exe'; CommandLine = 'C:\WINDOWS\system32\cmd.exe /c ""C:\Users\x\DEV\nt-bp-12110\tinkers\gradlew.bat" runClientUiTest"' }
+    [pscustomobject]@{ ProcessId = 108; ParentProcessId = 301; Name = 'javaw.exe'; CommandLine = '"C:\jdk\bin\javaw.exe" -cp C:\Users\x\scoop\apps\gradle\current\.gradle\caches\neoforge.jar net.neoforged.devlaunch.Main C:\Users\x\DEV\nt-bp-12110\tinkers\run\clientUiTest' }
+    [pscustomobject]@{ ProcessId = 201; ParentProcessId = 200; Name = 'cmd.exe'; CommandLine = 'C:\WINDOWS\system32\cmd.exe /c ""C:\dev\New Tinkers\tinkers\gradlew.bat" -p "C:\dev\New Tinkers\tinkers" runClientUiTest"' }
+    [pscustomobject]@{ ProcessId = 202; ParentProcessId = 201; Name = 'java.exe'; CommandLine = '"C:\jdk\bin\java.exe" -classpath "C:\dev\New Tinkers\tinkers\gradle\wrapper\gradle-wrapper.jar" org.gradle.wrapper.GradleWrapperMain runClientUiTest' }
+    [pscustomobject]@{ ProcessId = 203; ParentProcessId = 202; Name = 'java.exe'; CommandLine = '"C:\jdk\bin\java.exe" -cp C:\gradle\lib org.gradle.launcher.daemon.bootstrap.GradleDaemon 9.2.1' }
+    [pscustomobject]@{ ProcessId = 204; ParentProcessId = 203; Name = 'java.exe'; CommandLine = '"C:\jdk\bin\java.exe" -cp C:\Users\x\AppData\Local\Temp\gradle-javaexec-classpath123.jar net.neoforged.devlaunch.Main' }
+    [pscustomobject]@{ ProcessId = 205; ParentProcessId = 200; Name = 'conhost.exe'; CommandLine = '\??\C:\WINDOWS\system32\conhost.exe 0x4' }
   )
-  $others = @(Get-OtherCheckoutJvms $pairFx $procs | ForEach-Object { $_.ProcessId })
-  Assert-True 'other-checkout JVMs: other worktrees'' wrapper/daemon/client in, this pair, non-Gradle JVMs, cmd and the Prism game out' (($others -join ',') -eq '101,102,108') ($others -join ',')
-  $clients = @(Select-ClientJvm $pairFx $procs | ForEach-Object { $_.ProcessId })
-  Assert-True 'client JVM: the run JVM of this pair, not its Gradle wrapper' (($clients -join ',') -eq '104') ($clients -join ',')
-  $clients = @(Select-ClientJvm 'C:\Users\x\DEV\nt-bp-12110' $procs | ForEach-Object { $_.ProcessId })
-  Assert-True 'client JVM: another pair''s client is chosen only for its own pair' (($clients -join ',') -eq '108') ($clients -join ',')
+  $others = @(Get-OtherCheckoutJvms $pairFx $procs 200 | ForEach-Object { $_.ProcessId })
+  Assert-True 'other-checkout JVMs: other worktrees'' wrapper/daemon/client and gradlew.bat cmd in; this pair, this battery''s tree, non-Gradle JVMs, other cmd and the Prism game out' (($others -join ',') -eq '101,102,106,301,108') ($others -join ',')
+  Assert-True 'gradlew roots: the cmd running gradlew.bat under the battery, not its conhost' ((@(Get-GradlewRoots 200 $procs | ForEach-Object { $_.ProcessId }) -join ',') -eq '201')
+  $clients = @(Select-ClientJvm 200 $procs | ForEach-Object { $_.ProcessId })
+  Assert-True 'client JVM: the non-Gradle JVM under this battery''s gradlew tree, whatever its command line' (($clients -join ',') -eq '204') ($clients -join ',')
+  $clients = @(Select-ClientJvm 999 $procs | ForEach-Object { $_.ProcessId })
+  Assert-True 'client JVM: never another battery''s client' ($clients.Count -eq 0) ($clients -join ',')
+  # two empty polls in a row are needed: a gradlew started between the lock check and the first poll is still seen
+  $script:probe = @(@(), @($procs | Where-Object { $_.ProcessId -eq 106 }), @(), @())
+  $script:probeN = 0
+  $w = Wait-NoOtherCheckoutJvm $pairFx 30 1 60 1 { $i = [Math]::Min($script:probeN, $script:probe.Count - 1); $script:probeN++; ,$script:probe[$i] }
+  Assert-True 'other-JVM wait: an empty poll is confirmed by a second one; a busy poll in between restarts it' (-not $w.timedOut -and $w.polls -eq 4) ($w | ConvertTo-Json -Compress)
 
   # --- shared asset index guard: the machine-wide uitest lock ---------------------------------------------------------------------
   $lockDir = Join-Path $root 'lock'
@@ -147,6 +161,9 @@ try {
     Set-Content -LiteralPath $lockPath -Value $reused -NoNewline
     Assert-True 'lock: a live PID with another start time (PID reused) is stale' ((Read-UitestLock $lockPath).state -eq 'stale') (Read-UitestLock $lockPath | ConvertTo-Json -Compress)
   } finally { Stop-Tree $holder.Id }
+  # PID 4 (System) exists but its start time cannot be read by a user process: held, not stale
+  Set-Content -LiteralPath $lockPath -Value '{"pid":4,"processStartTicks":1,"repo":"C:\\sys","startedAt":"2026-12-04T10:00:00"}' -NoNewline
+  Assert-True 'lock: an owner that exists but whose start time is unreadable => held (other), not stale' ((Read-UitestLock $lockPath).state -eq 'other') (Read-UitestLock $lockPath | ConvertTo-Json -Compress)
   $dead = Start-Process -FilePath cmd.exe -ArgumentList '/c', 'exit 0' -WindowStyle Hidden -PassThru
   $dead.WaitForExit()
   Set-Content -LiteralPath $lockPath -Value ('{"pid":' + $dead.Id + ',"processStartTicks":null,"repo":"C:\\gone\\tinkers","startedAt":"2026-12-04T10:00:00"}') -NoNewline
@@ -167,14 +184,14 @@ try {
   New-Item -ItemType Directory -Force (Split-Path $wlog) | Out-Null
   Copy-Item (Join-Path $fx 'uitest-asset-index.log') $wlog
   (Get-Item $wlog).LastWriteTime = (Get-Date).AddMinutes(-10)
-  $hit = Watch-ClientLog -LogFile $wlog -Since (Get-Date).AddMinutes(-1) -PairRoot (Join-Path $root 'nopair') -PollSeconds 1 -TimeoutSeconds 3
+  $hit = Watch-ClientLog -LogFile $wlog -Since (Get-Date).AddMinutes(-1) -OwnerPid 2147483000 -PollSeconds 1 -TimeoutSeconds 3
   Assert-True 'watchdog: a client log older than the step (previous run) is not read' ($null -eq $hit) ($hit | ConvertTo-Json -Compress)
   $since = Get-Date
   Copy-Item (Join-Path $fx 'uitest-latest-clean.log') $wlog -Force
-  $hit = Watch-ClientLog -LogFile $wlog -Since $since -PairRoot (Join-Path $root 'nopair') -PollSeconds 1 -TimeoutSeconds 3
+  $hit = Watch-ClientLog -LogFile $wlog -Since $since -OwnerPid 2147483000 -PollSeconds 1 -TimeoutSeconds 3
   Assert-True 'watchdog: a clean client log of this step => no hit' ($null -eq $hit) ($hit | ConvertTo-Json -Compress)
   $job = Start-ThreadJob -ArgumentList $wlog, (Join-Path $fx 'uitest-asset-index.log') -ScriptBlock { param($f, $src) Start-Sleep -Seconds 2; Add-Content -LiteralPath $f -Value (Get-Content -LiteralPath $src) }
-  $hit = Watch-ClientLog -LogFile $wlog -Since $since -PairRoot (Join-Path $root 'nopair') -PollSeconds 1 -TimeoutSeconds 15
+  $hit = Watch-ClientLog -LogFile $wlog -Since $since -OwnerPid 2147483000 -PollSeconds 1 -TimeoutSeconds 15
   $job | Wait-Job | Remove-Job
   Assert-True 'watchdog: lines appended later are read; the hit names the signature, asset index, no client found' ($hit -and $hit.signature -eq 'asset object missing' -and $hit.assetIndex -and @($hit.killed).Count -eq 0) ($hit | ConvertTo-Json -Compress)
 
@@ -233,6 +250,8 @@ if "%BATTERY_UITEST%"=="assetonce" if exist "%D%run\attempt1" goto uitestclean
 if "%BATTERY_UITEST%"=="assetonce" goto uitesthang
 if "%BATTERY_UITEST%"=="asset" goto uitesthang
 if "%BATTERY_UITEST%"=="stuck" goto uitesthang
+if "%BATTERY_UITEST%"=="stuckhang" goto uitesthang
+if "%BATTERY_UITEST%"=="stuckping" goto uitesthang
 set UILOG=uitest-latest.log
 if "%BATTERY_UILOG%"=="clean" set UILOG=uitest-latest-clean.log
 type "%BATTERY_FX%\%UILOG%" > "%D%run\clientUiTest\logs\latest.log"
@@ -251,12 +270,20 @@ exit /b 0
 type "%BATTERY_FX%\uitest-results-suite-failed.json" > "%D%run\clientUiTest\uitest-results.json"
 exit /b 1
 :uitesthang
-rem a client stuck on the error screen: the fatal lines, then a real JVM that only the watchdog stops (bounded: 60 s)
+rem a client stuck on the error screen: the fatal lines, then a real JVM that only the watchdog stops (bounded: 60 s); its
+rem command line holds no path of the pair (Sleep.java lives outside it, like a real client behind a pathing jar)
 echo hang> "%D%run\attempt1"
 set HANGLOG=uitest-asset-index.log
 if "%BATTERY_UITEST%"=="stuck" set HANGLOG=uitest-broken-mod-state.log
+if "%BATTERY_UITEST%"=="stuckhang" set HANGLOG=uitest-broken-mod-state.log
+if "%BATTERY_UITEST%"=="stuckping" set HANGLOG=uitest-broken-mod-state.log
 type "%BATTERY_FX%\%HANGLOG%" > "%D%run\clientUiTest\logs\latest.log"
-"%BATTERY_REALJAVA%" "%D%Sleep.java"
+rem stuckping: no JVM at all (nothing to kill: the watchdog stops the gradlew tree)
+if "%BATTERY_UITEST%"=="stuckping" ping -n 60 127.0.0.1 >nul
+if "%BATTERY_UITEST%"=="stuckping" exit /b 1
+"%BATTERY_REALJAVA%" "%BATTERY_SLEEPJAVA%"
+rem stuckhang: Gradle does not return after its client died (the watchdog stops the gradlew tree after the grace time)
+if "%BATTERY_UITEST%"=="stuckhang" ping -n 60 127.0.0.1 >nul
 exit /b 1
 :uitestclean
 type "%BATTERY_FX%\uitest-latest-clean.log" > "%D%run\clientUiTest\logs\latest.log"
@@ -397,6 +424,7 @@ goto uitestgreen
   Assert-True 'uitest step: the refresh reruns the task with NeoGradle caching off' (@($calls).Count -eq 1 -and $calls[0] -match 'neoFormJoined26\.2-2DownloadAssets --rerun' -and $calls[0] -match 'caching\.enabled') (@($calls) -join ' | ')
   Assert-True 'uitest step: the lock is held by this battery during the client and released after' ($during -match [regex]::Escape(($tinkers -replace '\\', '\\')) -and -not (Test-Path $childLock) -and $rec.uitestLock -eq $childLock) "$during`n$($run.Out)"
   Assert-True 'uitest step: other checkouts'' JVMs checked (wait recorded), no watchdog kill, no retry' ($u.PSObject.Properties.Name -contains 'jvmWaitSeconds' -and $u.watchdogKills -eq 0 -and $u.retries -eq 0 -and @($u.attempts).Count -eq 1 -and $run.Out -match 'other checkouts'' JVMs') $run.Out
+  Assert-True 'uitest step record: seconds = the uitest Gradle run only, stepSeconds = wall time with lock/JVM waits and the refresh' ($u.seconds -eq $u.attempts[0].seconds -and $u.stepSeconds -ge ($u.seconds + $u.assets[0].seconds)) ($u | ConvertTo-Json -Depth 5)
   New-Item -ItemType Directory -Force (Join-Path $tinkers 'build\neoForm\neoFormJoined26.2-7') | Out-Null
   Reset-UitestMarks
   $run = Invoke-Battery-Child @('-Repo', $tinkers, '-Tier', '2', '-Tags', 'smoke', '-SkipLockCheck')
@@ -418,28 +446,48 @@ goto uitestgreen
     Write-Host 'SKIP  watchdog runs: no java.exe (JAVA_HOME or PATH) to stand in for the client JVM'
   } else {
     $env:BATTERY_REALJAVA = $realJava
-    Set-Content (Join-Path $tinkers 'Sleep.java') 'class Sleep { public static void main(String[] a) throws Exception { Thread.sleep(60000); } }'
+    # outside the pair: the stand-in client's command line holds no path of the checkout (like a real client behind a pathing jar)
+    $sleepJava = Join-Path $root 'client\Sleep.java'
+    New-Item -ItemType Directory -Force (Split-Path $sleepJava) | Out-Null
+    Set-Content $sleepJava 'class Sleep { public static void main(String[] a) throws Exception { Thread.sleep(60000); } }'
+    $env:BATTERY_SLEEPJAVA = $sleepJava
+    # killed for real: the stand-in sleeps 60 s, so an attempt that ends well before that was stopped by the watchdog
+    function Test-Killed($attempt) { $attempt.seconds -lt 40 -and $attempt.watchdog -and (@($attempt.watchdog.killed).Count -ge 1 -or $attempt.watchdog.treeKilled) }
     $env:BATTERY_UITEST = 'assetonce'
     Reset-UitestMarks
-    $run = Invoke-Battery-Child @('-Repo', $tinkers, '-Tier', '2', '-Tags', 'smoke', '-SkipLockCheck')
+    $run = Invoke-Battery-Child @('-Repo', $tinkers, '-Tier', '2', '-Tags', 'smoke', '-SkipLockCheck', '-JvmWaitSeconds', '1', '-LockPollSeconds', '1')
     $rec = Get-Content $recordFile -Raw | ConvertFrom-Json
     $u = $rec.steps[-1]
-    Assert-True 'watchdog: a missing asset object kills the client JVM, the retry after a second refresh goes green' ($run.Code -eq 0 -and $rec.result -eq 'green' -and $u.watchdogKills -eq 1 -and $u.retries -eq 1 -and @($u.attempts).Count -eq 2 -and @($u.assets).Count -eq 2 -and @($u.attempts[0].watchdog.killed).Count -ge 1 -and $u.attempts[0].watchdog.assetIndex) ($run.Out + ($u | ConvertTo-Json -Depth 6))
+    Assert-True 'watchdog: a missing asset object kills the client JVM (found through the battery''s gradlew tree), the retry after a second refresh goes green' ($run.Code -eq 0 -and $rec.result -eq 'green' -and $u.watchdogKills -eq 1 -and $u.retries -eq 1 -and @($u.attempts).Count -eq 2 -and @($u.assets).Count -eq 2 -and @($u.attempts[0].watchdog.killed).Count -ge 1 -and (Test-Killed $u.attempts[0]) -and $u.attempts[0].watchdog.assetIndex) ($run.Out + ($u | ConvertTo-Json -Depth 6))
     Assert-True 'watchdog: the kill and the retry are printed as environment' ($run.Out -match 'watchdog' -and $run.Out -match 'retry' -and $run.Out -match 'asset object missing') $run.Out
+    Assert-True 'watchdog retry: other checkouts'' JVMs are waited for again before the second attempt' ($null -ne $u.attempts[0].jvmWaitSeconds -and $null -ne $u.attempts[1].jvmWaitSeconds -and ([regex]::Matches($run.Out, "other checkouts' JVMs")).Count -ge 2) ($run.Out + ($u.attempts | ConvertTo-Json -Depth 4))
 
     $env:BATTERY_UITEST = 'asset'
     Reset-UitestMarks
     $run = Invoke-Battery-Child @('-Repo', $tinkers, '-Tier', '2', '-Tags', 'smoke', '-SkipLockCheck')
     $rec = Get-Content $recordFile -Raw | ConvertFrom-Json
-    Assert-True 'watchdog: the asset index broken again on the retry => red, environment, no failed-only reruns' ($run.Code -eq 1 -and $rec.result -eq 'red' -and $rec.steps[-1].watchdogKills -eq 2 -and @($rec.steps[-1].attempts).Count -eq 2 -and $rec.failedOnly.environment -and $run.Out -match 'ENVIRONMENT failure' -and $run.Out -notmatch 'Failed-only reruns') $run.Out
+    Assert-True 'watchdog: the asset index broken again on the retry => both clients killed, red, environment, no failed-only reruns' ($run.Code -eq 1 -and $rec.result -eq 'red' -and $rec.steps[-1].watchdogKills -eq 2 -and @($rec.steps[-1].attempts).Count -eq 2 -and (Test-Killed $rec.steps[-1].attempts[0]) -and (Test-Killed $rec.steps[-1].attempts[1]) -and $rec.failedOnly.environment -and $run.Out -match 'ENVIRONMENT failure' -and $run.Out -notmatch 'Failed-only reruns') $run.Out
 
     $env:BATTERY_UITEST = 'stuck'
     Reset-UitestMarks
     $run = Invoke-Battery-Child @('-Repo', $tinkers, '-Tier', '2', '-Tags', 'smoke', '-SkipLockCheck')
     $rec = Get-Content $recordFile -Raw | ConvertFrom-Json
-    Assert-True 'watchdog: broken mod state without a missing asset object => killed, no retry, red, not environment' ($run.Code -eq 1 -and $rec.steps[-1].watchdogKills -eq 1 -and $rec.steps[-1].retries -eq 0 -and -not $rec.failedOnly.environment -and $run.Out -match 'not the asset index' -and $run.Out -notmatch 'ENVIRONMENT failure') $run.Out
-    Assert-True 'watchdog runs: no client JVM left, lock released' (-not (Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -and $_.CommandLine -like "*$tinkers\Sleep.java*" }) -and -not (Test-Path $childLock))
-    Remove-Item -LiteralPath (Join-Path $tinkers 'Sleep.java')
+    Assert-True 'watchdog: broken mod state without a missing asset object => killed, no retry, red, not environment' ($run.Code -eq 1 -and $rec.steps[-1].watchdogKills -eq 1 -and (Test-Killed $rec.steps[-1].attempts[0]) -and $rec.steps[-1].retries -eq 0 -and -not $rec.failedOnly.environment -and $run.Out -match 'not the asset index' -and $run.Out -notmatch 'ENVIRONMENT failure') $run.Out
+
+    $env:BATTERY_UITEST = 'stuckping'
+    Reset-UitestMarks
+    $run = Invoke-Battery-Child @('-Repo', $tinkers, '-Tier', '2', '-Tags', 'smoke', '-SkipLockCheck')
+    $rec = Get-Content $recordFile -Raw | ConvertFrom-Json
+    $a = $rec.steps[-1].attempts[0]
+    Assert-True 'watchdog: no client JVM to kill => the gradlew tree is stopped, the battery does not hang' ($run.Code -eq 1 -and $a.seconds -lt 40 -and $a.watchdog.treeKilled -and @($a.watchdog.killed).Count -eq 0 -and $rec.steps[-1].watchdogKills -eq 1 -and $run.Out -match 'no client JVM found' -and -not (Test-Path $childLock)) ($run.Out + ($a | ConvertTo-Json -Depth 4))
+
+    $env:BATTERY_UITEST = 'stuckhang'
+    Reset-UitestMarks
+    $run = Invoke-Battery-Child @('-Repo', $tinkers, '-Tier', '2', '-Tags', 'smoke', '-SkipLockCheck', '-WatchdogGraceSeconds', '3')
+    $rec = Get-Content $recordFile -Raw | ConvertFrom-Json
+    $a = $rec.steps[-1].attempts[0]
+    Assert-True 'watchdog: client killed but Gradle does not return => the gradlew tree is stopped after the grace time' ($run.Code -eq 1 -and $a.seconds -lt 40 -and @($a.watchdog.killed).Count -ge 1 -and $a.watchdog.treeKilled -and -not (Test-Path $childLock)) ($run.Out + ($a | ConvertTo-Json -Depth 4))
+    Assert-True 'watchdog runs: no stand-in client or ping left, lock released' (-not (Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -and ($_.CommandLine -like "*$sleepJava*" -or $_.CommandLine -like "*$tinkers\gradlew.bat*") }) -and -not (Test-Path $childLock))
   }
   $env:BATTERY_UITEST = ''; $env:BATTERY_UILOG = ''
 
@@ -464,7 +512,8 @@ goto uitestgreen
   $dead.WaitForExit()
   Set-Content -LiteralPath $childLock -Value ('{"pid":' + $dead.Id + ',"processStartTicks":null,"repo":"C:\\gone\\tinkers","startedAt":"2026-12-04T10:00:00"}') -NoNewline
   $run = Invoke-Battery-Child @('-Repo', $tinkers, '-Tier', '1', '-LockTimeoutSeconds', '5', '-LockPollSeconds', '1')
-  Assert-True 'a stale lock (owner gone) does not hold the build back, with a warning' ($run.Code -eq 0 -and $run.Out -match 'stale') $run.Out
+  $rec = Get-Content $recordFile -Raw | ConvertFrom-Json
+  Assert-True 'a stale lock (owner gone) does not hold the build back, with a warning; no lockWaitSeconds when nothing was waited for' ($run.Code -eq 0 -and $run.Out -match 'stale' -and $rec.steps[0].PSObject.Properties.Name -notcontains 'lockWaitSeconds') $run.Out
   Remove-Item -LiteralPath $childLock -ErrorAction SilentlyContinue
 
   # --- pre-flight refuses a leftover of the pair ---------------------------------------------------------------------------------
@@ -478,7 +527,7 @@ goto uitestgreen
     Assert-True 'a leftover of another pair is not seen' (@(Get-PairProcesses (Join-Path $root 'otherpair')).Count -eq 0)
   } finally { Stop-Tree $dummy.Id }
 } finally {
-  Remove-Item Env:BATTERY_FX, Env:BATTERY_UITEST, Env:BATTERY_ORPHAN, Env:BATTERY_UILOG, Env:BATTERY_ASSETS_EXIT, Env:BATTERY_REALJAVA, Env:NT_UITEST_LOCK -ErrorAction SilentlyContinue
+  Remove-Item Env:BATTERY_FX, Env:BATTERY_UITEST, Env:BATTERY_ORPHAN, Env:BATTERY_UILOG, Env:BATTERY_ASSETS_EXIT, Env:BATTERY_REALJAVA, Env:BATTERY_SLEEPJAVA, Env:NT_UITEST_LOCK -ErrorAction SilentlyContinue
   # every dummy of this run (any process name, e.g. the ping under a dummy cmd), also when a case failed
   Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -and $_.CommandLine.IndexOf($root, [StringComparison]::OrdinalIgnoreCase) -ge 0 } | ForEach-Object { Stop-Tree $_.ProcessId }
   Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue

@@ -14,12 +14,14 @@
   Shared asset index guard (NeoGradle keeps one asset index + objects for every Minecraft version; a Gradle run of another
   checkout on another version rewrites it while a client starts): every Gradle step first waits while another process holds the
   machine-wide uitest lock (-UitestLock, else $env:NT_UITEST_LOCK, else %LOCALAPPDATA%\NewTinkers\uitest.lock; a lock whose owner
-  is gone is stale and ignored / taken over). A uitest step takes the lock, waits until no Gradle/Minecraft JVM of another checkout
-  runs (-SkipJvmWait skips it; after -JvmWaitSeconds it goes on with a warning), runs the line's
-  neoFormJoined<mc>-<suffix>DownloadAssets --rerun with NeoGradle caching off, then the uitest under a watchdog that kills a client
-  stuck on "Failed to open pack ...assets\objects", "Failed to wait for future", the duplicate 'mantle:registry' or "broken mod
-  state". With a missing asset object logged it is an environment failure and the uitest is retried once after another refresh;
-  otherwise it is red without a retry. The lock is released after the step and on any error.
+  is gone is stale and ignored / taken over). A uitest step takes the lock and, before each attempt, waits until no Gradle process
+  of another checkout runs, confirmed by a second empty poll (-SkipJvmWait skips it; after -JvmWaitSeconds it goes on with a
+  warning), runs the line's neoFormJoined<mc>-<suffix>DownloadAssets --rerun with NeoGradle caching off, then the uitest under a
+  watchdog that kills a client stuck on "Failed to open pack ...assets\objects", "Failed to wait for future", the duplicate
+  'mantle:registry' or "broken mod state" (the client JVM is found below this process's gradlew.bat tree; with none, or a gradlew
+  still alive -WatchdogGraceSeconds after the kill, the whole gradlew tree is stopped). With a missing asset object logged it is
+  an environment failure and the uitest is retried once after another refresh; otherwise it is red without a retry. The lock is
+  released after the step and on any error.
   The record build\battery\<sha>.json holds the tier, the head commit, each step's command, exit code and duration, the
   unit / gametest / uitest counts, the jar's neoforge.mods.toml version lines and the client-log checks of each uitest step.
 
@@ -57,6 +59,7 @@ param(
   [int]$JvmWaitSeconds = 1800,
   [int]$LockPollSeconds = 10,
   [switch]$SkipJvmWait,
+  [int]$WatchdogGraceSeconds = 30,
   [switch]$DryRun
 )
 
@@ -252,49 +255,57 @@ function Invoke-UitestStep($s, [string]$logBase) {
   $assets = New-Object System.Collections.Generic.List[object]
   $attempts = New-Object System.Collections.Generic.List[object]
   try {
-    if ($SkipJvmWait) {
-      Write-Host "      other checkouts' JVMs: not waited for (-SkipJvmWait)"
-    } else {
-      $jw = Wait-NoOtherCheckoutJvm $pairRoot $JvmWaitSeconds $LockPollSeconds
-      $r.jvmWaitSeconds = $jw.waitedSeconds
-      if ($jw.timedOut) {
-        $r.jvmWaitTimedOut = $true; $r.jvmBlocking = $jw.blocking
-        Write-Host "      warning: other checkouts' JVMs still running after ${JvmWaitSeconds}s; going on (the refresh and the watchdog still guard): $($jw.blocking -join ' | ')"
-      } else {
-        Write-Host ("      other checkouts' JVMs: none{0}" -f $(if ($jw.waitedSeconds -ge 1) { " after waiting $($jw.waitedSeconds)s" } else { '' }))
-      }
-    }
     for ($attempt = 1; $attempt -le 2; $attempt++) {
       $suffix = if ($attempt -gt 1) { '-retry' } else { '' }
+      # other checkouts' Gradle runs, before each attempt (the one that broke the index may still run before the retry)
+      $jvmWait = $null
+      if ($SkipJvmWait) {
+        Write-Host "      other checkouts' JVMs: not waited for (-SkipJvmWait)"
+      } else {
+        $jw = Wait-NoOtherCheckoutJvm $pairRoot $JvmWaitSeconds $LockPollSeconds 60 ([Math]::Min(5, [Math]::Max(1, $LockPollSeconds)))
+        $jvmWait = $jw.waitedSeconds
+        if ($null -eq $r.jvmWaitSeconds) { $r.jvmWaitSeconds = 0 }
+        $r.jvmWaitSeconds += $jw.waitedSeconds
+        if ($jw.timedOut) {
+          $r.jvmWaitTimedOut = $true; $r.jvmBlocking = $jw.blocking
+          Write-Host "      warning: other checkouts' JVMs still running after ${JvmWaitSeconds}s; going on (the refresh and the watchdog still guard): $($jw.blocking -join ' | ')"
+        } else {
+          Write-Host ("      other checkouts' JVMs: none{0}" -f $(if ($jw.waitedSeconds -ge 1) { " (confirmed after $($jw.waitedSeconds)s)" } else { '' }))
+        }
+      }
       $a = Invoke-AssetsRefresh $logBase $suffix
       $assets.Add($a)
       if ($a.task -and $a.exitCode -ne 0) { $r.code = $a.exitCode; $r.log = $a.log; $r.assetsFailed = $true; break }
       $attemptLog = "$logBase$suffix.log"
       $attemptStart = Get-Date
       $sw = [Diagnostics.Stopwatch]::StartNew()
-      $job = Start-ThreadJob -ArgumentList (Join-Path $PSScriptRoot 'Battery.psm1'), $clientLogFile, $attemptStart, $pairRoot -ScriptBlock {
-        param($module, $logFile, $since, $pair)
+      $wdState = [hashtable]::Synchronized(@{ hit = $false })
+      $job = Start-ThreadJob -ArgumentList (Join-Path $PSScriptRoot 'Battery.psm1'), $clientLogFile, $attemptStart, $PID, $WatchdogGraceSeconds, $wdState -ScriptBlock {
+        param($module, $logFile, $since, $owner, $grace, $state)
         Import-Module $module -Force
-        Watch-ClientLog -LogFile $logFile -Since $since -PairRoot $pair
+        Watch-ClientLog -LogFile $logFile -Since $since -OwnerPid $owner -GraceSeconds $grace -State $state
       }
       $wd = $null
       try {
         & (Join-Path $s.Dir 'gradlew.bat') -p $s.Dir @($s.Args) *> $attemptLog
         $c = $LASTEXITCODE
       } finally {
-        # the watchdog returns right after a kill; give it a moment in case Gradle noticed the dead client first
-        if ($job.State -eq 'Running') { Wait-Job $job -Timeout 3 | Out-Null }
+        # after a hit the watchdog may still be stopping the tree; otherwise give it a moment in case Gradle saw the dead client first
+        if ($job.State -eq 'Running') { Wait-Job $job -Timeout $(if ($wdState.hit) { $WatchdogGraceSeconds + 10 } else { 3 }) | Out-Null }
         if ($job.State -eq 'Failed') { Write-Host "      warning: the client watchdog failed: $($job.ChildJobs[0].JobStateInfo.Reason)" }
         Stop-Job $job
         $wd = Receive-Job $job -ErrorAction SilentlyContinue | Select-Object -Last 1
         Remove-Job $job -Force
       }
       $sw.Stop()
-      $attempts.Add([ordered]@{ exitCode = $c; seconds = [Math]::Round($sw.Elapsed.TotalSeconds, 1); log = $attemptLog; watchdog = $wd })
+      $attempts.Add([ordered]@{ exitCode = $c; seconds = [Math]::Round($sw.Elapsed.TotalSeconds, 1); log = $attemptLog; jvmWaitSeconds = $jvmWait; watchdog = $wd })
       $r.code = $c; $r.started = $attemptStart; $r.log = $attemptLog; $r.attemptSeconds = $sw.Elapsed.TotalSeconds; $r.watchdog = $wd
       if (-not $wd) { break }
-      $r.watchdogKills++
-      Write-Host ("      watchdog: client stuck on '{0}' killed (PID {1}): {2}" -f $wd.signature, (@($wd.killed) -join ','), $wd.line)
+      $killedPids = @($wd.killed)
+      if ($killedPids.Count -or $wd.treeKilled) { $r.watchdogKills++ }
+      $what = if ($killedPids.Count) { "client JVM killed (PID $($killedPids -join ','))" } else { 'no client JVM found' }
+      if ($wd.treeKilled) { $what += "; gradlew tree stopped (PID $(@($wd.treeKilledPids) -join ','))" }
+      Write-Host ("      watchdog: client stuck on '{0}': {1}: {2}" -f $wd.signature, $what, $wd.line)
       if (-not $wd.assetIndex) { break }
       if ($attempt -eq 1) {
         $r.retries++
@@ -340,8 +351,11 @@ try {
     }
     $watch.Stop()
     $entry = [ordered]@{ name = $s.Name; command = (Format-Command $s); exitCode = $code; seconds = [Math]::Round($watch.Elapsed.TotalSeconds, 1); log = $log }
-    if ($null -ne $lockWait) { $entry['lockWaitSeconds'] = $lockWait }
+    if ($lockWait -gt 0) { $entry['lockWaitSeconds'] = $lockWait }
     if ($u) {
+      # seconds = the uitest Gradle run(s) only; stepSeconds = wall time with the lock / JVM waits and the assets refreshes
+      $entry.seconds = [Math]::Round((@($u.attempts | ForEach-Object { $_.seconds }) | Measure-Object -Sum).Sum, 1)
+      $entry['stepSeconds'] = [Math]::Round($watch.Elapsed.TotalSeconds, 1)
       foreach ($k in 'lockWaitSeconds', 'lockTakeover', 'jvmWaitSeconds', 'jvmWaitTimedOut', 'jvmBlocking', 'assets', 'attempts', 'watchdogKills', 'retries') { $entry[$k] = $u[$k] }
     }
 

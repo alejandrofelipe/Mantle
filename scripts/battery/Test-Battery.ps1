@@ -149,10 +149,10 @@ try {
   } finally { Stop-Tree $holder.Id }
   $dead = Start-Process -FilePath cmd.exe -ArgumentList '/c', 'exit 0' -WindowStyle Hidden -PassThru
   $dead.WaitForExit()
-  Set-Content -LiteralPath $lockPath -Value ('{"pid":' + $dead.Id + ',"processStartTicks":1,"repo":"C:\\gone\\tinkers","startedAt":"2026-12-04T10:00:00"}') -NoNewline
+  Set-Content -LiteralPath $lockPath -Value ('{"pid":' + $dead.Id + ',"processStartTicks":null,"repo":"C:\\gone\\tinkers","startedAt":"2026-12-04T10:00:00"}') -NoNewline
   $info = Read-UitestLock $lockPath
   $w = Wait-UitestLockFree $lockPath 5 1 60
-  Assert-True 'lock: a dead owner => stale; waiting on it returns at once' ($info.state -eq 'stale' -and -not $w.timedOut -and $w.waitedSeconds -lt 2 -and $w.stale) ($w | ConvertTo-Json -Compress)
+  Assert-True 'lock: a dead owner => stale; waiting on it returns at once' ($info.state -eq 'stale' -and $info.reason -match 'not running' -and -not $w.timedOut -and $w.waitedSeconds -lt 2 -and $w.stale) ($w | ConvertTo-Json -Compress)
   $e = Enter-UitestLock $lockPath 'C:\dev\pair\tinkers'
   Assert-True 'lock: a stale lock is taken over (reported) and becomes mine' ($e.acquired -and $e.takeover -and $e.takeover.repo -eq 'C:\gone\tinkers' -and (Read-UitestLock $lockPath).state -eq 'mine') ($e | ConvertTo-Json -Compress -Depth 4)
   Exit-UitestLock $lockPath | Out-Null
@@ -462,7 +462,7 @@ goto uitestgreen
   Remove-Item -LiteralPath $childLock -ErrorAction SilentlyContinue
   $dead = Start-Process -FilePath cmd.exe -ArgumentList '/c', 'exit 0' -WindowStyle Hidden -PassThru
   $dead.WaitForExit()
-  Set-Content -LiteralPath $childLock -Value ('{"pid":' + $dead.Id + ',"processStartTicks":1,"repo":"C:\\gone\\tinkers","startedAt":"2026-12-04T10:00:00"}') -NoNewline
+  Set-Content -LiteralPath $childLock -Value ('{"pid":' + $dead.Id + ',"processStartTicks":null,"repo":"C:\\gone\\tinkers","startedAt":"2026-12-04T10:00:00"}') -NoNewline
   $run = Invoke-Battery-Child @('-Repo', $tinkers, '-Tier', '1', '-LockTimeoutSeconds', '5', '-LockPollSeconds', '1')
   Assert-True 'a stale lock (owner gone) does not hold the build back, with a warning' ($run.Code -eq 0 -and $run.Out -match 'stale') $run.Out
   Remove-Item -LiteralPath $childLock -ErrorAction SilentlyContinue

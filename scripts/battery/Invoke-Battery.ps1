@@ -284,6 +284,7 @@ function Invoke-UitestStep($s, [string]$logBase) {
       } finally {
         # the watchdog returns right after a kill; give it a moment in case Gradle noticed the dead client first
         if ($job.State -eq 'Running') { Wait-Job $job -Timeout 3 | Out-Null }
+        if ($job.State -eq 'Failed') { Write-Host "      warning: the client watchdog failed: $($job.ChildJobs[0].JobStateInfo.Reason)" }
         Stop-Job $job
         $wd = Receive-Job $job -ErrorAction SilentlyContinue | Select-Object -Last 1
         Remove-Job $job -Force

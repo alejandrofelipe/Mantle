@@ -354,7 +354,7 @@ $env:JAVA_HOME = "C:\Users\aleja\scoop\apps\temurin21-jdk\current"; & "C:\Users\
 ```
 
 Boots a real client straight into the committed superflat world `UITest` (`--quickPlaySingleplayer`,
-1280×720, `-Dmantle.uitest=true`), drives the 36 registered scenarios (`tinker_station`, `part_builder`,
+1280×720, `-Dmantle.uitest=true`), drives the 51 registered scenarios (`tinker_station`, `part_builder`,
 `crafting_station`, `smeltery`, `melter`, `casting_pour`, `book_materials_and_you`, `jei_melting_category`,
 `jei_item_list_cleanup`, `book_interior`, `station_reflow`, `station_collapsed`,
 `station_collapsed_overlay`, `extra_hearts`, `extra_hearts_creative` — no health row in creative —,
@@ -371,7 +371,7 @@ asserts the grid rotated), writes
 `run/clientUiTest/uitest-screenshots/*.png` +
 `run/clientUiTest/uitest-results.json` (scenario id → `"ok"` / `"fail: ..."`), then **exits on its own**
 (`BUILD SUCCESSFUL`; verified full run ≈ 6-7 min cold including the build, ~3 min in-world, zero leftover
-processes). A green 1.21.8 run records 39 results: the 36 scenarios, the Mantle self-checks `mantle:input_isolation`
+processes). A green 1.21.8 run records 54 results: the 51 scenarios, the Mantle self-checks `mantle:input_isolation`
 and `mantle:progress_hidden`, and `mantle:suite_setup` (below).
 
 > **Input isolation.** While the suite runs, the GLFW mouse, keyboard and focus callbacks are swapped for ones that drop the
@@ -447,7 +447,7 @@ $env:JAVA_HOME = "C:\Users\aleja\scoop\apps\temurin21-jdk\current"; & "C:\Users\
 ```
 
 The suite logs `uitest: filtered to N of M scenario(s) via mantle.uitest.only=station_`; an empty match
-logs a warning and finishes cleanly (no crash). Property unset = all 30 scenarios run (the default).
+logs a warning and finishes cleanly (no crash). Property unset = all 51 scenarios run (the default).
 
 **gametest** — 1.21.5: `-PgametestOnly=<selector>` forwards to the gametest launcher's `--tests` (wildcards
 allowed), e.g. `runGameTestServer -PgametestOnly=tconstruct:smeltery_*`; unset = all 63 tests (62 Tinkers +

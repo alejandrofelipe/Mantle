@@ -42,7 +42,7 @@ public class TextureColorHelper {
     BLOCK_CACHE.clear();
   };
 
-  /** Gets the average color for a sprite, used internally by colorCache. Licensed under <a href="http://www.apache.org/licenses/LICENSE-2.0">Apache 2.0</a> */
+  /** Gets the average color for a sprite in ARGB, used internally by colorCache. Licensed under <a href="http://www.apache.org/licenses/LICENSE-2.0">Apache 2.0</a> */
   private static int computeAverageColor(TextureAtlasSprite sprite) {
     float r = 0, g = 0, b = 0, count = 0;
     float[] hsb = new float[3];
@@ -51,10 +51,10 @@ public class TextureColorHelper {
       for (int x = 0; x < contents.width(); x++) {
         for (int y = 0; y < contents.height(); y++) {
           int argb = sprite.getPixelRGBA(0, x, y);
-          // integer is in format of 0xAABBGGRR
-          int cr = argb & 0xFF;
+          // 1.21.4: integer is in format of 0xAARRGGBB (NativeImage#getPixel), no longer the raw 0xAABBGGRR
+          int cr = argb >> 16 & 0xFF;
           int cg = argb >> 8 & 0xFF;
-          int cb = argb >> 16 & 0xFF;
+          int cb = argb & 0xFF;
           int ca = argb >> 24 & 0xFF;
           if (ca > 0x7F && NumberUtils.max(cr, cg, cb) > 0x1F) {
             Color.RGBtoHSB(ca, cr, cg, hsb);

@@ -1,0 +1,10 @@
+[04dez.2026 14:29:17.528] [main/INFO] [net.neoforged.fml.loading.FMLLoader/]: Starting FancyModLoader version 10.0.32 (CLIENT in DEV)
+[04dez.2026 14:29:17.529] [main/INFO] [net.neoforged.fml.loading.FMLLoader/]: Game directory: C:\Users\aleja\DEV\nt-bp-12110\tinkers\run\clientUiTest
+[04dez.2026 14:29:35.857] [Render thread/ERROR] [net.minecraft.server.packs.VanillaPackResourcesBuilder/]: File /things/.mcassetsroot does not exist in classpath
+[04dez.2026 14:29:36.269] [Render thread/ERROR] [net.minecraft.server.packs.FilePackResources/]: Failed to open pack C:\Users\aleja\scoop\apps\gradle\current\.gradle\caches\minecraft\assets\objects\c8\c8d174d9347cb3db8d842401679acb4f9c7123e3
+java.nio.file.NoSuchFileException: C:\Users\aleja\scoop\apps\gradle\current\.gradle\caches\minecraft\assets\objects\c8\c8d174d9347cb3db8d842401679acb4f9c7123e3
+	at java.base/sun.nio.fs.WindowsException.translateToIOException(WindowsException.java:85) ~[?:?]
+[04dez.2026 14:29:36.271] [Render thread/WARN] [net.minecraft.server.packs.repository.Pack/]: Missing metadata in pack high_contrast
+[04dez.2026 14:29:43.972] [resourceLoad/ERROR] [net.neoforged.fml.javafmlmod.FMLModContainer/]: Exception caught during firing event: A command suggestion provider is already registered with the name 'mantle:registry'
+java.lang.IllegalArgumentException: A command suggestion provider is already registered with the name 'mantle:registry'
+[04dez.2026 14:29:44.093] [Render thread/ERROR] [net.neoforged.fml.ModLoader/]: Cowardly refusing to send event net.neoforged.neoforge.common.world.poi.ExtendPoiTypesEvent to a broken mod state

@@ -39,6 +39,33 @@ pwsh -NoProfile -File "...\Invoke-Battery.ps1" -Repo "...\tinkers" -Tier 4
   red (exit 1, record `red`) even when Gradle exited 0 and `uitest-results.json` says `ok`; a client log older than the step is
   not read.
 
+- **Shared asset index guard.** NeoGradle keeps **one** `caches\minecraft\assets\indexes\asset-index.json` (+ `assets\objects`)
+  under the Gradle user home for every Minecraft version. A Gradle run of another checkout on another version (`runData`,
+  `runGameTestServer`, a `build` that runs `DownloadAssets`, a client) rewrites it and drops the other versions' objects at any
+  time; a uitest client starting meanwhile logs `Failed to open pack …assets\objects\<hash>`, reloads, runs NeoForge common
+  setup twice (`A command suggestion provider is already registered with the name 'mantle:registry'`), lands in a broken mod
+  state and sits on the error screen forever. The battery therefore:
+  - keeps a **machine-wide uitest lock** at `%LOCALAPPDATA%\NewTinkers\uitest.lock` (`-UitestLock <path>` or
+    `$env:NT_UITEST_LOCK` override it; the self-test uses its own). Content: JSON with the owner `pid`, its
+    `processStartTicks` (so a reused PID is not mistaken for the owner), `repo` and `startedAt`. A lock whose owner is gone
+    (or whose PID now belongs to another process, or that stayed unreadable for 30 s) is **stale**: waiters ignore it with a
+    warning and the next uitest step takes it over;
+  - makes **every Gradle step wait while another process holds the lock** (status line every 60 s, poll `-LockPollSeconds`,
+    default 10; after `-LockTimeoutSeconds`, default 5400, the run stops with result `error`);
+  - in a **uitest step**: takes the lock (same wait), then waits until no Gradle/Minecraft JVM of another checkout runs
+    (`java`/`javaw` with `gradle|neoforge|minecraft` in the command line, not under this checkout pair, a `PrismLauncher` game
+    excluded; after `-JvmWaitSeconds`, default 1800, it goes on with a warning; `-SkipJvmWait` skips it), runs the line's
+    `neoFormJoined<mc>-<suffix>DownloadAssets --rerun "-Pnet.neoforged.gradle.caching.enabled=false"` in the Tinkers checkout
+    (task name from the newest `build\neoForm\neoFormJoined<mc>-*` folder of the line, else from `gradlew tasks --all`; none
+    found = refresh skipped with a warning), then the uitest under a **watchdog** that reads the client log as it grows and
+    kills the client JVM (a `java`/`javaw` of the pair that is not Gradle's wrapper, daemon or worker) on `Failed to open pack
+    …assets\objects`, `Failed to wait for future`, the duplicate `mantle:registry` or `to a broken mod state`. With a missing
+    asset object in the log the step is an **environment** failure and the uitest is retried **once** after another refresh;
+    without one (a broken mod state of its own) it is red at once (`CLIENT STUCK AT STARTUP`), no retry. A failed refresh is an
+    environment failure and the client is not started. The lock is released after the step and in the run's `finally`
+    (errors, Ctrl+C).
+  - Not covered: a Gradle command started by hand (outside the battery) does not look at the lock. COMMANDS.md "Shared asset
+    index" has the rule for hand runs and the manual recovery.
 - **Pre-flight** (refuses with exit 2): a leftover `java`/`cmd`/… process of the project sweep filter whose command line
   contains this checkout pair's folder (the parent of `repo\` and `tinkers\`, so parallel agents in other worktrees are not
   seen); when a uitest step is planned, a locked session (see below; `-SkipLockCheck` overrides a false positive); a
@@ -63,12 +90,22 @@ pwsh -NoProfile -File "...\Invoke-Battery.ps1" -Repo "...\tinkers" -Tier 4
 - **Dirty tree:** a tracked change anywhere or an untracked file under `src/` (an untracked `.java` is compiled in).
 - **Sweep:** at the end and on any error, every process of the pair still alive is stopped (the daemon is disabled, so it is
   an orphan) and listed in the record (`sweptOrphans`).
-- **Record** `build\battery\<sha>.json`: head, branch, dirty flag, tier, options, each step (command, exit code, seconds,
-  log), counts, jar version lines, client-log findings per uitest step, the failed-only plan, the manual remainder, the result
-  (`green` / `red` / `error`). A dirty tree is recorded and does not certify the head commit. `gradlew clean` deletes it.
+- **Record** `build\battery\<sha>.json`: head, branch, dirty flag, tier, options, the uitest lock path, each step (command,
+  exit code, seconds, log; `lockWaitSeconds` of a Gradle step that waited; for a uitest step also `lockWaitSeconds`,
+  `lockTakeover`, `jvmWaitSeconds` / `jvmWaitTimedOut` / `jvmBlocking`, `assets` (task, exit code, seconds, log of each
+  refresh), `attempts` (exit code, seconds, log and the watchdog hit: signature, line, `assetIndex`, killed PIDs),
+  `watchdogKills`, `retries`), counts, jar version lines, client-log findings per uitest step, the failed-only plan, the manual
+  remainder, the result (`green` / `red` / `error`). A dirty tree is recorded and does not certify the head commit. `gradlew clean` deletes it.
 - Exit codes: `0` green, `1` red, `2` pre-flight refused or usage error.
 - **Self-test:** `Test-Battery.ps1` checks the parsers (`Battery.psm1`) on `fixtures\`, the `-DryRun` plans of every tier
   and both layouts, and full runs against a fake checkout pair whose `gradlew.bat` only copies fixture outputs (red uitest
   with predecessors, environment and framework failures, client-log hits turning a Gradle-green T2 slice and T4 red, a green
   T4 on a clean client log with an orphan to sweep, the dirty-tree rule, the leftover refusal), and the plans of a line
-  with and without uitest tags and with and without a `serverData` run.
+  with and without uitest tags and with and without a `serverData` run. The asset index guard: the fatal signatures on
+  `fixtures\uitest-asset-index.log` / `uitest-broken-mod-state.log` (and no hit on the clean and red-but-running logs),
+  `DownloadAssets` discovery on folder names and on `fixtures\gradle-tasks-all.txt` (a real 26.2 `tasks --all` excerpt), the
+  JVM filters on synthetic process records, the lock (acquire, re-entry, release, held by a live process, PID reuse, dead owner,
+  stale takeover, a file being written), the watchdog on a growing log (and not on the previous run's), and full runs: the
+  refresh and the lock around the client, a failed refresh, a stuck client killed and retried green, killed twice (environment),
+  a broken mod state without an asset line (red, no retry), Gradle steps waiting for another holder (timeout, release, stale).
+  The watchdog runs start a real `java.exe` (from `JAVA_HOME` or `PATH`; skipped without one) as the stuck client.

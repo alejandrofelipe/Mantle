@@ -1,0 +1,5 @@
+[04dez.2026 14:29:17.528] [main/INFO] [net.neoforged.fml.loading.FMLLoader/]: Starting FancyModLoader version 10.0.32 (CLIENT in DEV)
+[04dez.2026 14:29:36.271] [Render thread/WARN] [net.minecraft.server.packs.repository.Pack/]: Missing metadata in pack high_contrast
+[04dez.2026 14:29:43.972] [modloading-worker-0/ERROR] [net.neoforged.fml.javafmlmod.FMLModContainer/]: Exception caught during firing event: Cannot invoke "Object.hashCode()" because "key" is null
+java.lang.NullPointerException: Cannot invoke "Object.hashCode()" because "key" is null
+[04dez.2026 14:29:44.093] [Render thread/ERROR] [net.neoforged.fml.ModLoader/]: Cowardly refusing to send event net.neoforged.neoforge.common.world.poi.ExtendPoiTypesEvent to a broken mod state

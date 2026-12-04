@@ -1,0 +1,31 @@
+> Task :tasks
+
+------------------------------------------------------------
+Tasks runnable from root project 'TConstruct'
+------------------------------------------------------------
+
+Application tasks
+-----------------
+neoFormJoined26.2-2ExtractNatives
+runClient - Runs the client run.
+runClientUiTest - Runs the clientUiTest run.
+runData - Runs the data run.
+runGameTestServer - Runs the gameTestServer run.
+supplyRawJarForneoFormJoined26.2-2
+supplySourcesForneoFormJoined26.2-2
+
+NeoGradle/Runtime/neoForm tasks
+-------------------------------
+neoFormDecompile
+neoFormListLibraries
+neoFormRecompile - Recompiles an already existing decompiled java jar.
+neoFormSetup
+
+Other tasks
+-----------
+buildInfo
+compileJava - Compiles main Java source.
+neoFormJoined26.2-2DownloadAssets
+prepareGameTestThingpacks
+
+BUILD SUCCESSFUL in 7s

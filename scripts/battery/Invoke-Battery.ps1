@@ -10,6 +10,16 @@
   reported as an environment failure, without a rerun command. After every uitest step the client log checks run (COMMANDS.md
   "Client log checks" and the result-reading rule): any hit (Duplicate sprite, missing textures, a FATAL "Error executing
   task", ...) makes the step red even when Gradle exited 0. At the end (and on any error) the processes of the pair are swept.
+
+  Shared asset index guard (NeoGradle keeps one asset index + objects for every Minecraft version; a Gradle run of another
+  checkout on another version rewrites it while a client starts): every Gradle step first waits while another process holds the
+  machine-wide uitest lock (-UitestLock, else $env:NT_UITEST_LOCK, else %LOCALAPPDATA%\NewTinkers\uitest.lock; a lock whose owner
+  is gone is stale and ignored / taken over). A uitest step takes the lock, waits until no Gradle/Minecraft JVM of another checkout
+  runs (-SkipJvmWait skips it; after -JvmWaitSeconds it goes on with a warning), runs the line's
+  neoFormJoined<mc>-<suffix>DownloadAssets --rerun with NeoGradle caching off, then the uitest under a watchdog that kills a client
+  stuck on "Failed to open pack ...assets\objects", "Failed to wait for future", the duplicate 'mantle:registry' or "broken mod
+  state". With a missing asset object logged it is an environment failure and the uitest is retried once after another refresh;
+  otherwise it is red without a retry. The lock is released after the step and on any error.
   The record build\battery\<sha>.json holds the tier, the head commit, each step's command, exit code and duration, the
   unit / gametest / uitest counts, the jar's neoforge.mods.toml version lines and the client-log checks of each uitest step.
 
@@ -42,6 +52,11 @@ param(
   [string]$JavaHome,
   [string]$Tinkers,
   [switch]$SkipLockCheck,
+  [string]$UitestLock,
+  [int]$LockTimeoutSeconds = 5400,
+  [int]$JvmWaitSeconds = 1800,
+  [int]$LockPollSeconds = 10,
+  [switch]$SkipJvmWait,
   [switch]$DryRun
 )
 
@@ -78,6 +93,7 @@ if (-not $JavaHome) { $JavaHome = if ($mcVersion -like '1.*') { 'C:\Users\aleja\
 $tinkersGradle = Join-Path $Tinkers 'build.gradle'
 $uitestTagsSupported = if (Test-Path -LiteralPath $tinkersGradle) { [bool](Select-String -LiteralPath $tinkersGradle -SimpleMatch 'mantle.uitest.tags' -Quiet) } else { $mcVersion -notlike '1.*' }
 $golden = Join-Path (Split-Path $PSScriptRoot -Parent) 'verify-generated\Test-GeneratedUnchanged.ps1'
+$uitestLockPath = Get-UitestLockPath $UitestLock
 
 # --- plan --------------------------------------------------------------------------------------------------------------------
 $steps = New-Object System.Collections.Generic.List[object]
@@ -143,7 +159,11 @@ Write-Host 'Plan:'
 if ($steps.Count -eq 0) { Write-Host '  nothing to run (T0)' }
 $n = 0
 foreach ($s in $steps) { $n++; Write-Host ("  {0}. {1,-34} {2}" -f $n, $s.Name, (Format-Command $s)) }
-if ($hasUitest) { Write-Host '  after each uitest step: client-log checks (any hit => red)' }
+if ($steps | Where-Object { $_.Kind -ne 'golden' }) { Write-Host "  before each Gradle step: wait while another process holds the uitest lock $uitestLockPath" }
+if ($hasUitest) {
+  Write-Host "  each uitest step: take the lock, $(if ($SkipJvmWait) { 'no wait for other checkouts'' JVMs (-SkipJvmWait)' } else { 'wait for other checkouts'' JVMs' }), neoFormJoined$mcVersion-*DownloadAssets --rerun, client watchdog (one retry on a missing asset object)"
+  Write-Host '  after each uitest step: client-log checks (any hit => red)'
+}
 if ($Tier -eq 4) { Write-Host '  then: jar neoforge.mods.toml check; manual: PNG sample review, mantle_range against the Mantle tag' }
 
 # --- pre-flight ----------------------------------------------------------------------------------------------------------------
@@ -160,6 +180,8 @@ if ($hasUitest) {
 }
 if ($steps.Count -and -not (Test-Path -LiteralPath (Join-Path $JavaHome 'bin\java.exe'))) { $refuse.Add("JAVA_HOME has no bin\java.exe: $JavaHome") }
 Write-Host ('Pre-flight: leftovers={0}{1}' -f $leftovers.Count, $(if ($lock) { "; input desktop=$($lock.inputDesktop), LogonUI=$($lock.logonUi), locked=$($lock.locked)" } else { '' }))
+$uitestLockInfo = Read-UitestLock $uitestLockPath
+Write-Host ('uitest lock {0}: {1}' -f $uitestLockPath, $(if ($null -eq $uitestLockInfo) { 'free' } elseif ($uitestLockInfo.state -eq 'stale') { "stale ($($uitestLockInfo.reason))" } else { "held by PID $($uitestLockInfo.pid) ($($uitestLockInfo.repo), since $($uitestLockInfo.startedAt)): Gradle steps will wait" }))
 if ($dirty) { Write-Host 'warning: the tree has uncommitted changes; the record will say so and does not certify the head commit' }
 
 if ($DryRun) {
@@ -180,13 +202,110 @@ $record = [ordered]@{
   head = $head; branch = $branch; dirty = $dirty; tier = $Tier; repo = $Repo; tinkers = $Tinkers; minecraft = $mcVersion
   javaHome = $JavaHome; tags = @($Tags); only = @($Only); vulkan = [bool]$Vulkan
   startedAt = (Get-Date).ToString('o'); finishedAt = $null; result = 'running'; steps = @(); counts = [ordered]@{}; jar = $null
-  clientLog = $null; failedOnly = $null; manual = @()
+  clientLog = $null; failedOnly = $null; manual = @(); uitestLock = $uitestLockPath
 }
 $recordFile = Join-Path $outDir "$head.json"
 $savedJavaHome = $env:JAVA_HOME
 $failedStep = $null
 $exitCode = 0
 $stepRecords = New-Object System.Collections.Generic.List[object]
+$clientLogFile = Join-Path $Tinkers 'run\clientUiTest\logs\latest.log'
+$script:assetsTask = $null
+
+# the line's neoFormJoined<mc>-<suffix>DownloadAssets: from Tinkers' build\neoForm (newest first; old lines leave folders there),
+# else from `gradlew tasks --all`
+function Resolve-DownloadAssetsTask([string]$logBase) {
+  $dirs = @(Get-ChildItem -LiteralPath (Join-Path $Tinkers 'build\neoForm') -Directory -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | ForEach-Object { $_.Name })
+  $task = Get-DownloadAssetsTask $dirs $mcVersion
+  if ($task) { return $task }
+  $tasksLog = "$logBase-tasks.log"
+  & (Join-Path $Tinkers 'gradlew.bat') -p $Tinkers tasks --all *> $tasksLog
+  return Get-DownloadAssetsTask @(Get-Content -LiteralPath $tasksLog -ErrorAction SilentlyContinue) $mcVersion
+}
+
+# refills the shared asset index + objects for this line (--rerun with NeoGradle's execution cache off, or it reports UP-TO-DATE)
+function Invoke-AssetsRefresh([string]$logBase, [string]$suffix) {
+  if (-not $script:assetsTask) { $script:assetsTask = Resolve-DownloadAssetsTask $logBase }
+  if (-not $script:assetsTask) {
+    Write-Host "      warning: no neoFormJoined$mcVersion-*DownloadAssets task found (build\neoForm, tasks --all): assets refresh skipped"
+    return [ordered]@{ task = $null; exitCode = $null; seconds = 0; log = $null }
+  }
+  $assetsLog = "$logBase-assets$suffix.log"
+  $sw = [Diagnostics.Stopwatch]::StartNew()
+  & (Join-Path $Tinkers 'gradlew.bat') -p $Tinkers $script:assetsTask --rerun '-Pnet.neoforged.gradle.caching.enabled=false' *> $assetsLog
+  $c = $LASTEXITCODE
+  $sw.Stop()
+  Write-Host ("      assets refresh {0}: exit {1} in {2:0.0}s" -f $script:assetsTask, $c, $sw.Elapsed.TotalSeconds)
+  return [ordered]@{ task = $script:assetsTask; exitCode = $c; seconds = [Math]::Round($sw.Elapsed.TotalSeconds, 1); log = $assetsLog }
+}
+
+# a uitest step under the shared asset index guard: lock, other checkouts' JVMs, assets refresh, client watchdog, one retry
+function Invoke-UitestStep($s, [string]$logBase) {
+  $r = [ordered]@{ code = 1; started = Get-Date; log = "$logBase.log"; attemptSeconds = 0; lockWaitSeconds = 0; lockTakeover = $null
+    jvmWaitSeconds = $null; jvmWaitTimedOut = $false; jvmBlocking = @(); assets = @(); attempts = @(); watchdogKills = 0; retries = 0
+    watchdog = $null; assetsFailed = $false }
+  $acq = Wait-UitestLockAcquired $uitestLockPath $Repo $LockTimeoutSeconds $LockPollSeconds
+  $r.lockWaitSeconds = $acq.waitedSeconds
+  if (-not $acq.acquired) { throw "uitest lock $uitestLockPath still held by PID $($acq.holder.pid) ($($acq.holder.repo)) after ${LockTimeoutSeconds}s" }
+  if ($acq.takeover) { Write-Host "      warning: took over a stale uitest lock ($($acq.takeover.reason); repo $($acq.takeover.repo))"; $r.lockTakeover = $acq.takeover.reason }
+  Write-Host ("      uitest lock taken after {0:0.0}s" -f $acq.waitedSeconds)
+  $assets = New-Object System.Collections.Generic.List[object]
+  $attempts = New-Object System.Collections.Generic.List[object]
+  try {
+    if ($SkipJvmWait) {
+      Write-Host "      other checkouts' JVMs: not waited for (-SkipJvmWait)"
+    } else {
+      $jw = Wait-NoOtherCheckoutJvm $pairRoot $JvmWaitSeconds $LockPollSeconds
+      $r.jvmWaitSeconds = $jw.waitedSeconds
+      if ($jw.timedOut) {
+        $r.jvmWaitTimedOut = $true; $r.jvmBlocking = $jw.blocking
+        Write-Host "      warning: other checkouts' JVMs still running after ${JvmWaitSeconds}s; going on (the refresh and the watchdog still guard): $($jw.blocking -join ' | ')"
+      } else {
+        Write-Host ("      other checkouts' JVMs: none{0}" -f $(if ($jw.waitedSeconds -ge 1) { " after waiting $($jw.waitedSeconds)s" } else { '' }))
+      }
+    }
+    for ($attempt = 1; $attempt -le 2; $attempt++) {
+      $suffix = if ($attempt -gt 1) { '-retry' } else { '' }
+      $a = Invoke-AssetsRefresh $logBase $suffix
+      $assets.Add($a)
+      if ($a.task -and $a.exitCode -ne 0) { $r.code = $a.exitCode; $r.log = $a.log; $r.assetsFailed = $true; break }
+      $attemptLog = "$logBase$suffix.log"
+      $attemptStart = Get-Date
+      $sw = [Diagnostics.Stopwatch]::StartNew()
+      $job = Start-ThreadJob -ArgumentList (Join-Path $PSScriptRoot 'Battery.psm1'), $clientLogFile, $attemptStart, $pairRoot -ScriptBlock {
+        param($module, $logFile, $since, $pair)
+        Import-Module $module -Force
+        Watch-ClientLog -LogFile $logFile -Since $since -PairRoot $pair
+      }
+      $wd = $null
+      try {
+        & (Join-Path $s.Dir 'gradlew.bat') -p $s.Dir @($s.Args) *> $attemptLog
+        $c = $LASTEXITCODE
+      } finally {
+        # the watchdog returns right after a kill; give it a moment in case Gradle noticed the dead client first
+        if ($job.State -eq 'Running') { Wait-Job $job -Timeout 3 | Out-Null }
+        Stop-Job $job
+        $wd = Receive-Job $job -ErrorAction SilentlyContinue | Select-Object -Last 1
+        Remove-Job $job -Force
+      }
+      $sw.Stop()
+      $attempts.Add([ordered]@{ exitCode = $c; seconds = [Math]::Round($sw.Elapsed.TotalSeconds, 1); log = $attemptLog; watchdog = $wd })
+      $r.code = $c; $r.started = $attemptStart; $r.log = $attemptLog; $r.attemptSeconds = $sw.Elapsed.TotalSeconds; $r.watchdog = $wd
+      if (-not $wd) { break }
+      $r.watchdogKills++
+      Write-Host ("      watchdog: client stuck on '{0}' killed (PID {1}): {2}" -f $wd.signature, (@($wd.killed) -join ','), $wd.line)
+      if (-not $wd.assetIndex) { break }
+      if ($attempt -eq 1) {
+        $r.retries++
+        Write-Host '      environment: the shared asset index lost objects (another checkout''s Gradle run?); refreshing the assets and retrying the uitest once'
+      }
+    }
+  } finally {
+    Exit-UitestLock $uitestLockPath | Out-Null
+    $r.assets = $assets.ToArray(); $r.attempts = $attempts.ToArray()
+  }
+  return $r
+}
 
 try {
   $env:JAVA_HOME = $JavaHome
@@ -195,17 +314,35 @@ try {
     $n++
     $logName = '{0}-{1:00}-{2}.log' -f $head.Substring(0, 10), $n, (($s.Name -replace '[^A-Za-z0-9]+', '-').Trim('-'))
     $log = Join-Path $outDir $logName
+    $logBase = $log -replace '\.log$', ''
     Write-Host ("[{0}/{1}] {2} ... (log: {3})" -f $n, $steps.Count, $s.Name, $log)
+    # the shared asset index: no Gradle run while another battery's uitest client starts (the uitest step takes the lock itself)
+    $lockWait = $null
+    if ($s.Kind -ne 'golden' -and $s.Kind -ne 'uitest') {
+      $lw = Wait-UitestLockFree $uitestLockPath $LockTimeoutSeconds $LockPollSeconds
+      if ($lw.timedOut) { throw "uitest lock $uitestLockPath still held by PID $($lw.holder.pid) ($($lw.holder.repo)) after ${LockTimeoutSeconds}s: '$($s.Name)' not started" }
+      $lockWait = $lw.waitedSeconds
+      if ($lockWait -ge 1) { Write-Host ("      uitest lock free after {0:0.0}s" -f $lockWait) }
+    }
     $started = Get-Date
     $watch = [Diagnostics.Stopwatch]::StartNew()
+    $u = $null
     if ($s.Kind -eq 'golden') {
       & (Get-Process -Id $PID).Path -NoProfile -NonInteractive -File $golden -Repo $s.Dir *> $log
+      $code = $LASTEXITCODE
+    } elseif ($s.Kind -eq 'uitest') {
+      $u = Invoke-UitestStep $s $logBase
+      $code = $u.code; $started = $u.started; $log = $u.log
     } else {
       & (Join-Path $s.Dir 'gradlew.bat') -p $s.Dir @($s.Args) *> $log
+      $code = $LASTEXITCODE
     }
-    $code = $LASTEXITCODE
     $watch.Stop()
     $entry = [ordered]@{ name = $s.Name; command = (Format-Command $s); exitCode = $code; seconds = [Math]::Round($watch.Elapsed.TotalSeconds, 1); log = $log }
+    if ($null -ne $lockWait) { $entry['lockWaitSeconds'] = $lockWait }
+    if ($u) {
+      foreach ($k in 'lockWaitSeconds', 'lockTakeover', 'jvmWaitSeconds', 'jvmWaitTimedOut', 'jvmBlocking', 'assets', 'attempts', 'watchdogKills', 'retries') { $entry[$k] = $u[$k] }
+    }
 
     switch ($s.Kind) {
       'build' {
@@ -225,9 +362,17 @@ try {
         $entry['uitest'] = if ($results) { [ordered]@{ total = $results.total; ok = $results.ok; warn = $results.warn; failed = $results.failed } } else { $null }
         if (-not $record.counts.Contains('uitest')) { $record.counts['uitest'] = [ordered]@{} }
         $record.counts['uitest'][$s.Name] = $entry['uitest']
-        if ($code -ne 0) {
+        if ($code -ne 0 -or $u.watchdog -or $u.assetsFailed) {
           $plan = Get-FailedOnlyPlan $results (Get-UiTestOrder (Join-Path $Tinkers 'run\clientUiTest\logs\latest.log'))
-          if ($watch.Elapsed.TotalSeconds -lt 60 -and -not $plan.environment) { $plan.reason = 'note: the run took under a minute' }
+          if ($u.attemptSeconds -lt 60 -and -not $plan.environment) { $plan.reason = 'note: the run took under a minute' }
+          if ($u.assetsFailed) {
+            $a = $u.assets[-1]
+            $plan = [ordered]@{ environment = $true; framework = $false; reason = "assets refresh $($a.task) failed with exit $($a.exitCode) (see $($a.log)): network or the shared NeoGradle asset cache; the client was not started"; ids = @(); predecessors = [ordered]@{} }
+          } elseif ($u.watchdog -and $u.watchdog.assetIndex) {
+            $plan = [ordered]@{ environment = $true; framework = $false; reason = "the watchdog killed the client $($u.watchdogKills) time(s) on '$($u.watchdog.signature)': the shared NeoGradle asset index lost objects again after the refresh (another checkout's Gradle run on another Minecraft version?). Find that run, let it finish, then rerun once (COMMANDS.md Red runs)"; ids = @(); predecessors = [ordered]@{} }
+          } elseif ($u.watchdog) {
+            $plan = [ordered]@{ environment = $false; framework = $false; startup = $true; reason = "the watchdog killed the client stuck on '$($u.watchdog.signature)' with no missing asset object logged, so not the asset index: a mod loading failure; read the client log ($($u.watchdog.line))"; ids = @(); predecessors = [ordered]@{} }
+          }
           $record.failedOnly = $plan
         }
         # the client log checks after every uitest step (COMMANDS.md "Client log checks" and the result-reading rule: a FATAL
@@ -243,7 +388,7 @@ try {
     }
     $stepRecords.Add($entry)
     Write-Host ("      exit {0} in {1}s{2}" -f $code, $entry.seconds, $(if ($entry.Contains('clientLogHits')) { "; client log checks: $($entry['clientLogHits'] -join ', ') (expected 0)" } else { '' }))
-    if ($code -ne 0 -or $entry.Contains('clientLogHits')) { $failedStep = $s; break }
+    if ($code -ne 0 -or $entry.Contains('clientLogHits') -or ($u -and ($u.watchdog -or $u.assetsFailed))) { $failedStep = $s; break }
   }
 
   if ($Tier -eq 4 -and -not $failedStep) {
@@ -258,6 +403,9 @@ try {
   $exitCode = 1
 } finally {
   $env:JAVA_HOME = $savedJavaHome
+  # Ctrl+C or an error inside a uitest step: no watchdog left behind, the lock released (only removed when this process holds it)
+  Get-Job -ErrorAction SilentlyContinue | Remove-Job -Force -ErrorAction SilentlyContinue
+  if (Exit-UitestLock $uitestLockPath) { Write-Host "uitest lock $uitestLockPath released" }
   $record.steps = $stepRecords.ToArray()
   $record.finishedAt = (Get-Date).ToString('o')
   # sweep: with the daemon disabled, anything of this pair still alive after the Gradle runs returned is an orphan
@@ -281,6 +429,13 @@ if ($record.counts.Contains('uitest')) {
     if ($r) { Write-Host ("uitest {0}: {1}/{2} ok, {3} warn, {4} failed" -f $k, $r.ok, $r.total, @($r.warn).Count, @($r.failed).Count) } else { Write-Host "uitest ${k}: no results written by this run" }
   }
 }
+foreach ($e in $stepRecords) {
+  if (-not $e.Contains('attempts')) { continue }
+  $refreshed = @($e.assets | Where-Object { $_.task })
+  Write-Host ("asset guard {0}: lock wait {1}s, other JVMs wait {2}, assets refreshed {3}x{4}, watchdog kills {5}, retries {6}" -f $e.name, $e.lockWaitSeconds,
+    $(if ($null -eq $e.jvmWaitSeconds) { 'skipped' } else { "$($e.jvmWaitSeconds)s$(if ($e.jvmWaitTimedOut) { ' (timed out)' })" }), $refreshed.Count,
+    $(if ($refreshed.Count) { " ($($refreshed[0].task))" } else { '' }), $e.watchdogKills, $e.retries)
+}
 if ($record.jar) { foreach ($k in $record.jar.Keys) { Write-Host "jar $k : $($record.jar[$k] -join ' | ')" } }
 if ($record.clientLog) {
   foreach ($step in $record.clientLog.Keys) {
@@ -296,6 +451,8 @@ if ($record.failedOnly) {
     Write-Host "uitest red: ENVIRONMENT failure — $($p.reason). Not a test result: do not rerun in a loop (COMMANDS.md Red runs)."
   } elseif ($p.framework) {
     Write-Host "uitest red: SUITE FRAMEWORK failure — $($p.reason). The world loaded, so not the locked screen: reproduce with the suite's own slice (-PuitestTags=suite,smoke) and read the state dump."
+  } elseif ($p.Contains('startup') -and $p.startup) {
+    Write-Host "uitest red: CLIENT STUCK AT STARTUP — $($p.reason)."
   } else {
     Write-Host "uitest red: failed scenario(s): $($p.ids -join ', ')"
     $paths = @($p.ids | ForEach-Object { Get-UiTestPath $_ })

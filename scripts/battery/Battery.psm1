@@ -190,5 +190,254 @@ function Get-ClientLogHits($Findings) {
   return @($Findings.Keys | Where-Object { $Findings[$_].count -gt 0 } | ForEach-Object { "$_=$($Findings[$_].count)" })
 }
 
+# --- shared asset index guard ----------------------------------------------------------------------------------------------------
+# NeoGradle keeps ONE assets\indexes\asset-index.json (+ assets\objects, mergesDirectory=false) under the Gradle user home for every
+# Minecraft version. A Gradle run of a checkout on another version (runData, runGameTestServer, a build that runs DownloadAssets, a
+# client) rewrites the index and drops the other versions' objects at any time; a uitest client starting meanwhile logs
+# "Failed to open pack ...assets\objects\<hash>", reloads, runs NeoForge common setup twice ("A command suggestion provider is
+# already registered with the name 'mantle:registry'"), lands in a broken mod state and sits on the error screen forever.
+# Guard: a machine-wide uitest lock (other batteries' Gradle steps wait while it is held), the line's DownloadAssets --rerun right
+# before the client, and a watchdog that kills a client stuck on these signatures.
+
+# the lock file: the parameter, else $env:NT_UITEST_LOCK, else %LOCALAPPDATA%\NewTinkers\uitest.lock
+function Get-UitestLockPath([string]$Override) {
+  if ($Override) { return $Override }
+  if ($env:NT_UITEST_LOCK) { return $env:NT_UITEST_LOCK }
+  return (Join-Path $env:LOCALAPPDATA 'NewTinkers\uitest.lock')
+}
+
+# a process identity that survives PID reuse: the start time in UTC ticks ($null when the process is gone)
+function Get-ProcessStartTicks([int]$Id) {
+  $p = Get-Process -Id $Id -ErrorAction SilentlyContinue
+  if (-not $p) { return $null }
+  try { return $p.StartTime.ToUniversalTime().Ticks } catch { return $null }
+}
+
+function New-UitestLockContent([int]$OwnerPid, [string]$Repo) {
+  return ([ordered]@{ pid = $OwnerPid; processStartTicks = (Get-ProcessStartTicks $OwnerPid); repo = $Repo; startedAt = (Get-Date).ToString('o') } | ConvertTo-Json -Compress)
+}
+
+# the lock as seen by this process: $null when free, else state 'mine' | 'other' | 'stale' (owner gone, PID reused, or a file
+# that stayed unreadable for 30 s) with the owner PID, repo, start time and the raw content
+function Read-UitestLock([string]$Path) {
+  $raw = $null
+  try {
+    $raw = [IO.File]::ReadAllText($Path)
+    $age = ((Get-Date) - [IO.File]::GetLastWriteTime($Path)).TotalSeconds
+  } catch [IO.FileNotFoundException], [IO.DirectoryNotFoundException] {
+    return $null
+  } catch {
+    # opened for writing by its creator right now
+    return [ordered]@{ state = 'other'; pid = $null; repo = $null; startedAt = $null; raw = $null; reason = 'lock file busy' }
+  }
+  $info = $null
+  try { $info = $raw | ConvertFrom-Json -ErrorAction Stop } catch { }
+  if ($null -eq $info -or -not ($info.PSObject.Properties.Name -contains 'pid')) {
+    $state = if ($age -lt 30) { 'other' } else { 'stale' }
+    return [ordered]@{ state = $state; pid = $null; repo = $null; startedAt = $null; raw = $raw; reason = 'unreadable lock content' }
+  }
+  $names = @($info.PSObject.Properties.Name)
+  $owner = [int]$info.pid
+  $out = [ordered]@{ state = 'other'; pid = $owner; repo = $(if ($names -contains 'repo') { [string]$info.repo } else { '' })
+    startedAt = $(if ($names -contains 'startedAt') { [string]$info.startedAt } else { '' }); raw = $raw; reason = '' }
+  $recorded = if ($names -contains 'processStartTicks' -and $null -ne $info.processStartTicks) { [long]$info.processStartTicks } else { $null }
+  $ticks = Get-ProcessStartTicks $owner
+  if ($null -eq $ticks) { $out.state = 'stale'; $out.reason = "owner PID $owner is not running" }
+  elseif ($null -ne $recorded -and $recorded -ne $ticks) { $out.state = 'stale'; $out.reason = "PID $owner now belongs to another process" }
+  elseif ($owner -eq $PID) { $out.state = 'mine' }
+  return $out
+}
+
+# one attempt: acquired (also when this process holds it already), or the holder; a stale lock is taken over (takeover = its info)
+function Enter-UitestLock([string]$Path, [string]$Repo) {
+  $dir = Split-Path $Path -Parent
+  if ($dir -and -not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Force $dir | Out-Null }
+  $takeover = $null
+  for ($try = 0; $try -lt 3; $try++) {
+    $fs = $null
+    try {
+      $fs = [IO.File]::Open($Path, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::None)
+    } catch {
+      $info = Read-UitestLock $Path
+      if ($null -eq $info) { continue }   # released meanwhile
+      if ($info.state -eq 'mine') { return [ordered]@{ acquired = $true; holder = $null; takeover = $takeover } }
+      if ($info.state -eq 'stale' -and $null -eq $takeover) {
+        # delete only the content judged stale (not a lock someone else took over in between)
+        $now = try { [IO.File]::ReadAllText($Path) } catch { $null }
+        if ($now -eq $info.raw) { Remove-Item -LiteralPath $Path -Force -ErrorAction SilentlyContinue; $takeover = $info; continue }
+      }
+      return [ordered]@{ acquired = $false; holder = $info; takeover = $null }
+    }
+    try {
+      $bytes = [Text.Encoding]::UTF8.GetBytes((New-UitestLockContent $PID $Repo))
+      $fs.Write($bytes, 0, $bytes.Length)
+    } finally { $fs.Dispose() }
+    return [ordered]@{ acquired = $true; holder = $null; takeover = $takeover }
+  }
+  return [ordered]@{ acquired = $false; holder = (Read-UitestLock $Path); takeover = $null }
+}
+
+# removes the lock when this process holds it; $true when removed
+function Exit-UitestLock([string]$Path) {
+  $info = Read-UitestLock $Path
+  if ($info -and $info.state -eq 'mine') { Remove-Item -LiteralPath $Path -Force -ErrorAction SilentlyContinue; return $true }
+  return $false
+}
+
+function Write-LockStatus($Info, [string]$Path, [double]$Seconds) {
+  Write-Host ("      waiting: the uitest lock {0} is held by PID {1} ({2}, since {3}); {4:0}s so far" -f $Path, $Info.pid, $Info.repo, $Info.startedAt, $Seconds)
+}
+
+# waits while another live process holds the lock (a stale lock does not hold anyone back); a status line every StatusSeconds
+function Wait-UitestLockFree([string]$Path, [int]$TimeoutSeconds, [int]$PollSeconds = 10, [int]$StatusSeconds = 60) {
+  $sw = [Diagnostics.Stopwatch]::StartNew()
+  $lastStatus = -1e9
+  $holder = $null
+  while ($true) {
+    $info = Read-UitestLock $Path
+    if ($null -eq $info -or $info.state -eq 'mine') { return [ordered]@{ waitedSeconds = [Math]::Round($sw.Elapsed.TotalSeconds, 1); timedOut = $false; holder = $holder; stale = $null } }
+    if ($info.state -eq 'stale') {
+      Write-Host "warning: stale uitest lock $Path ignored ($($info.reason); repo $($info.repo)); a uitest step takes it over"
+      return [ordered]@{ waitedSeconds = [Math]::Round($sw.Elapsed.TotalSeconds, 1); timedOut = $false; holder = $holder; stale = $info.reason }
+    }
+    $holder = $info
+    if ($sw.Elapsed.TotalSeconds -ge $TimeoutSeconds) { return [ordered]@{ waitedSeconds = [Math]::Round($sw.Elapsed.TotalSeconds, 1); timedOut = $true; holder = $holder; stale = $null } }
+    if ($sw.Elapsed.TotalSeconds - $lastStatus -ge $StatusSeconds) { Write-LockStatus $info $Path $sw.Elapsed.TotalSeconds; $lastStatus = $sw.Elapsed.TotalSeconds }
+    Start-Sleep -Seconds $PollSeconds
+  }
+}
+
+# takes the lock, waiting while another live process holds it
+function Wait-UitestLockAcquired([string]$Path, [string]$Repo, [int]$TimeoutSeconds, [int]$PollSeconds = 10, [int]$StatusSeconds = 60) {
+  $sw = [Diagnostics.Stopwatch]::StartNew()
+  $lastStatus = -1e9
+  while ($true) {
+    $e = Enter-UitestLock $Path $Repo
+    if ($e.acquired) { return [ordered]@{ acquired = $true; waitedSeconds = [Math]::Round($sw.Elapsed.TotalSeconds, 1); timedOut = $false; holder = $null; takeover = $e.takeover } }
+    if ($sw.Elapsed.TotalSeconds -ge $TimeoutSeconds) { return [ordered]@{ acquired = $false; waitedSeconds = [Math]::Round($sw.Elapsed.TotalSeconds, 1); timedOut = $true; holder = $e.holder; takeover = $null } }
+    if ($e.holder -and $sw.Elapsed.TotalSeconds - $lastStatus -ge $StatusSeconds) { Write-LockStatus $e.holder $Path $sw.Elapsed.TotalSeconds; $lastStatus = $sw.Elapsed.TotalSeconds }
+    Start-Sleep -Seconds $PollSeconds
+  }
+}
+
+function Test-CommandLineUnder([string]$CommandLine, [string]$PairRoot) {
+  $needle = ($PairRoot.TrimEnd('\', '/') -replace '/', '\') + '\'
+  return ([string]$CommandLine -replace '/', '\').IndexOf($needle, [StringComparison]::OrdinalIgnoreCase) -ge 0
+}
+
+# Gradle / NeoGradle JVMs of other checkouts (the project sweep filter on java/javaw, minus this pair): any of them may rewrite
+# the shared asset index. A launcher game (PrismLauncher) does not use the NeoGradle cache and is left out.
+function Get-OtherCheckoutJvms([string]$PairRoot, $Processes = $null) {
+  if ($null -eq $Processes) { $Processes = Get-CimInstance Win32_Process }
+  return @($Processes | Where-Object {
+      $_.ProcessId -ne $PID -and $_.Name -match '^javaw?\.exe$' -and $_.CommandLine -match 'gradle|neoforge|minecraft' -and
+      $_.CommandLine -notmatch 'PrismLauncher' -and -not (Test-CommandLineUnder $_.CommandLine $PairRoot)
+    })
+}
+
+# the game JVM(s) of a run of this pair: java/javaw under the pair that is not Gradle itself (wrapper, daemon, worker)
+function Select-ClientJvm([string]$PairRoot, $Processes = $null) {
+  if ($null -eq $Processes) { $Processes = Get-CimInstance Win32_Process }
+  return @($Processes | Where-Object {
+      $_.Name -match '^javaw?\.exe$' -and (Test-CommandLineUnder $_.CommandLine $PairRoot) -and
+      $_.CommandLine -notmatch 'GradleWrapperMain|GradleDaemon|GradleWorkerMain|org\.gradle\.launcher\.'
+    })
+}
+
+# waits until no JVM of another checkout runs; a status line every StatusSeconds naming them
+function Wait-NoOtherCheckoutJvm([string]$PairRoot, [int]$TimeoutSeconds, [int]$PollSeconds = 10, [int]$StatusSeconds = 60) {
+  $sw = [Diagnostics.Stopwatch]::StartNew()
+  $lastStatus = -1e9
+  while ($true) {
+    $others = @(Get-OtherCheckoutJvms $PairRoot)
+    $list = @($others | ForEach-Object { "$($_.ProcessId) $($_.CommandLine.Substring(0, [Math]::Min(120, $_.CommandLine.Length)))" })
+    if ($others.Count -eq 0) { return [ordered]@{ waitedSeconds = [Math]::Round($sw.Elapsed.TotalSeconds, 1); timedOut = $false; blocking = @() } }
+    if ($sw.Elapsed.TotalSeconds -ge $TimeoutSeconds) { return [ordered]@{ waitedSeconds = [Math]::Round($sw.Elapsed.TotalSeconds, 1); timedOut = $true; blocking = $list } }
+    if ($sw.Elapsed.TotalSeconds - $lastStatus -ge $StatusSeconds) {
+      Write-Host ("      waiting: {0} JVM(s) of other checkouts may rewrite the shared asset index; {1:0}s so far" -f $others.Count, $sw.Elapsed.TotalSeconds)
+      foreach ($l in $list) { Write-Host "        $l" }
+      $lastStatus = $sw.Elapsed.TotalSeconds
+    }
+    Start-Sleep -Seconds $PollSeconds
+  }
+}
+
+# neoFormJoined<mc>-<suffix>DownloadAssets from build\neoForm folder names (newest first) or `gradlew tasks --all` lines; the
+# NeoForm suffix varies per line (26.2-2, 1.21.10-20251010.172816); stale folders of other lines are ignored
+function Get-DownloadAssetsTask([string[]]$Candidates, [string]$MinecraftVersion) {
+  $mc = if ($MinecraftVersion) { [regex]::Escape($MinecraftVersion) } else { '[0-9.]+' }
+  $rx = "(?<!\S)(neoFormJoined$mc-[0-9.]+?)(?:DownloadAssets)?(?=\s|$)"
+  foreach ($c in @($Candidates)) {
+    $m = [regex]::Match([string]$c, $rx)
+    if ($m.Success) { return "$($m.Groups[1].Value)DownloadAssets" }
+  }
+  return $null
+}
+
+# the client log lines that mean a client stuck for good (Minecraft#clearResourcePacksOnError -> second common setup -> error
+# screen); assetIndex: a missing object of the shared asset cache was logged (the cause is the environment, not the product)
+$assetObjectMissing = 'Failed to open pack .*[\\/]assets[\\/]objects[\\/]'
+$clientFatalSignatures = [ordered]@{
+  'asset object missing' = $assetObjectMissing
+  'future wait failed' = 'Failed to wait for future'
+  'mantle:registry registered twice' = "already registered with the name 'mantle:registry'"
+  'broken mod state' = 'to a broken mod state'
+}
+function Find-ClientFatalSignature([string[]]$Lines) {
+  $lines = @($Lines)
+  $assetIndex = [bool]($lines | Where-Object { $_ -match $assetObjectMissing } | Select-Object -First 1)
+  foreach ($line in $lines) {
+    foreach ($k in $clientFatalSignatures.Keys) {
+      if ($line -match $clientFatalSignatures[$k]) { return [ordered]@{ signature = $k; line = $line.Substring(0, [Math]::Min(300, $line.Length)); assetIndex = $assetIndex } }
+    }
+  }
+  return $null
+}
+
+# the watchdog: reads the client log written since $Since (an older file is the previous run's) as it grows; on a fatal signature
+# kills the client JVM(s) of the pair and returns the hit (killed = their PIDs); $null at TimeoutSeconds (0 = never)
+function Watch-ClientLog([string]$LogFile, [datetime]$Since, [string]$PairRoot, [int]$PollSeconds = 2, [int]$TimeoutSeconds = 0) {
+  $sw = [Diagnostics.Stopwatch]::StartNew()
+  $offset = 0L
+  $pending = ''
+  $assetSeen = $false
+  while ($TimeoutSeconds -le 0 -or $sw.Elapsed.TotalSeconds -lt $TimeoutSeconds) {
+    $item = Get-Item -LiteralPath $LogFile -ErrorAction SilentlyContinue
+    if ($item -and $item.LastWriteTime -ge $Since) {
+      if ($item.Length -lt $offset) { $offset = 0L; $pending = '' }   # a new file (log rotation)
+      if ($item.Length -gt $offset) {
+        $text = ''
+        try {
+          $fs = [IO.File]::Open($LogFile, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete)
+          try {
+            [void]$fs.Seek($offset, [IO.SeekOrigin]::Begin)
+            $reader = New-Object IO.StreamReader($fs)
+            $text = $reader.ReadToEnd()
+            $offset = $fs.Position
+          } finally { $fs.Dispose() }
+        } catch { $text = '' }
+        $chunk = ($pending + $text) -split "\r?\n"
+        $pending = $chunk[-1]
+        $complete = if ($chunk.Count -gt 1) { $chunk[0..($chunk.Count - 2)] } else { @() }
+        $hit = Find-ClientFatalSignature $complete
+        if ($complete | Where-Object { $_ -match $assetObjectMissing } | Select-Object -First 1) { $assetSeen = $true }
+        if ($hit) {
+          $hit.assetIndex = $assetSeen
+          $killed = @()
+          foreach ($p in @(Select-ClientJvm $PairRoot)) { Stop-ProcessTree $p.ProcessId; $killed += $p.ProcessId }
+          $hit['killed'] = $killed
+          $hit['at'] = (Get-Date).ToString('o')
+          return $hit
+        }
+      }
+    }
+    Start-Sleep -Seconds $PollSeconds
+  }
+  return $null
+}
+
 Export-ModuleMember -Function Get-UnitTestCounts, Get-GameTestCounts, Get-UiTestResults, Get-UiTestOrder, Get-FailedOnlyPlan,
-  Get-UiTestPath, Test-SessionLocked, Get-PairProcesses, Stop-ProcessTree, Get-JarModsToml, Get-ClientLogFindings, Get-ClientLogHits
+  Get-UiTestPath, Test-SessionLocked, Get-PairProcesses, Stop-ProcessTree, Get-JarModsToml, Get-ClientLogFindings, Get-ClientLogHits,
+  Get-UitestLockPath, New-UitestLockContent, Read-UitestLock, Enter-UitestLock, Exit-UitestLock, Wait-UitestLockFree,
+  Wait-UitestLockAcquired, Get-OtherCheckoutJvms, Select-ClientJvm, Wait-NoOtherCheckoutJvm, Get-DownloadAssetsTask,
+  Find-ClientFatalSignature, Watch-ClientLog

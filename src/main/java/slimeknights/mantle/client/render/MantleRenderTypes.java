@@ -1,9 +1,9 @@
 package slimeknights.mantle.client.render;
 
 import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.blaze3d.textures.FilterMode;
-import com.mojang.blaze3d.textures.GpuSampler;
-import com.mojang.blaze3d.vertex.VertexFormat;
+import com.mojang.renderpearl.api.textures.FilterMode;
+import com.mojang.renderpearl.api.textures.GpuSampler;
+import com.mojang.renderpearl.api.vertex.VertexFormat;
 import net.minecraft.client.renderer.rendertype.RenderSetup;
 import net.minecraft.client.renderer.rendertype.RenderType;
 import net.minecraft.client.renderer.texture.TextureAtlas;
@@ -14,7 +14,7 @@ import java.util.function.Supplier;
 /**
  * Class for render types defined by Mantle.
  * 1.21.5: no longer extends {@link RenderType}; shader, transparency, cull, depth and write mask state moved into the
- * {@link com.mojang.blaze3d.pipeline.RenderPipeline}s in {@link MantleShaders}.
+ * {@link com.mojang.renderpearl.api.pipeline.RenderPipeline}s in {@link MantleShaders}.
  * 1.21.11: {@code RenderStateShard} and {@code CompositeState} are gone; each type is a {@link RenderSetup} on the same pipeline.
  * The mipmapped block sheet ({@code BLOCK_SHEET_MIPPED}) is the block atlas sampled with {@link #BLOCK_SHEET_MIPPED_SAMPLER}.
  */

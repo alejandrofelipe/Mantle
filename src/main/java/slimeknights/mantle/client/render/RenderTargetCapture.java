@@ -1,15 +1,15 @@
 package slimeknights.mantle.client.render;
 
-import com.mojang.blaze3d.GpuFormat;
-import com.mojang.blaze3d.buffers.GpuBuffer;
-import com.mojang.blaze3d.buffers.GpuFence;
-import com.mojang.blaze3d.buffers.GpuBufferSlice;
+import com.mojang.renderpearl.api.GpuFormat;
+import com.mojang.renderpearl.api.buffers.GpuBuffer;
+import com.mojang.renderpearl.api.commands.GpuFence;
+import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.platform.NativeImage;
-import com.mojang.blaze3d.systems.CommandEncoder;
-import com.mojang.blaze3d.systems.GpuDevice;
+import com.mojang.renderpearl.api.commands.CommandEncoder;
+import com.mojang.renderpearl.api.device.GpuDevice;
 import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.blaze3d.textures.GpuTexture;
+import com.mojang.renderpearl.api.textures.GpuTexture;
 import net.minecraft.client.Minecraft;
 import org.lwjgl.opengl.GL;
 import org.lwjgl.opengl.GL32C;
@@ -28,7 +28,7 @@ public class RenderTargetCapture {
   /** Upper bound on waiting for the GPU copy, so a lost fence fails the capture instead of hanging the client. */
   private static final long FENCE_TIMEOUT_NANOS = TimeUnit.SECONDS.toNanos(10);
   private static final long FENCE_POLL_NANOS = TimeUnit.MILLISECONDS.toNanos(100);
-  /** {@link com.mojang.blaze3d.systems.DeviceInfo#backendName()} of the OpenGL backend */
+  /** {@link com.mojang.renderpearl.api.device.DeviceInfo#backendName()} of the OpenGL backend */
   private static final String OPENGL = "OpenGL";
 
   private RenderTargetCapture() {}
@@ -104,7 +104,7 @@ public class RenderTargetCapture {
    * frame (window surface acquired, between {@code acquireNextTexture} and {@code present}) would submit half a frame. Between frames is fine,
    * as {@code Minecraft#runTick} runs the client tick before {@code renderFrame} acquires the window surface. OpenGL waits on its own sync
    * ({@link #awaitGpu}), anywhere.
-   * @param backend          {@link com.mojang.blaze3d.systems.DeviceInfo#backendName()}
+   * @param backend          {@link com.mojang.renderpearl.api.device.DeviceInfo#backendName()}
    * @param surfaceAcquired  Whether the window surface is acquired, only asked off OpenGL
    */
   static void requireBetweenFrames(String backend, BooleanSupplier surfaceAcquired) {

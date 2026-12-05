@@ -8,7 +8,7 @@ import net.minecraft.tags.TagKey;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.storage.loot.LootContext;
-import net.minecraft.world.level.storage.loot.entries.LootPoolSingletonContainer;
+import net.minecraft.world.level.storage.loot.entries.UniformContainerBase;
 import net.minecraft.world.level.storage.loot.functions.LootItemFunction;
 import net.minecraft.world.level.storage.loot.predicates.LootItemCondition;
 import slimeknights.mantle.recipe.helper.TagPreference;
@@ -17,7 +17,7 @@ import java.util.List;
 import java.util.function.Consumer;
 
 /** Loot entry that returns the preferred item from a tag. See {@link TagPreference} */
-public class TagPreferenceLootEntry extends LootPoolSingletonContainer {
+public class TagPreferenceLootEntry extends UniformContainerBase {
   public static final MapCodec<TagPreferenceLootEntry> CODEC = RecordCodecBuilder.mapCodec(inst -> inst.group(
     Identifier.CODEC.fieldOf("tag").forGetter(entry -> entry.tag.location())
   ).and(singletonFields(inst)).apply(inst, TagPreferenceLootEntry::new));

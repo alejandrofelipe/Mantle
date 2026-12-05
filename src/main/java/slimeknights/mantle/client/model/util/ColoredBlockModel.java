@@ -236,7 +236,7 @@ public class ColoredBlockModel extends SimpleBlockModel {
    * @param emissivity  Emissivity for fullbright, -1 will leave forge in charge, 0-15 will override the forge value
    */
   public static BakedQuad bakeFace(CuboidModelElement part, CuboidFace face, Material.Baked material, Direction facing, ModelState state, int emissivity) {
-    return bakeQuad(part.from(), part.to(), face, material, facing, state, part.rotation(), part.shade(), part.lightEmission(), emissivity);
+    return bakeQuad(part.from(), part.to(), face, material, facing, state, part.rotation(), part.shadeDirectionOverride(), part.lightEmission(), emissivity);
   }
 
   /**
@@ -248,13 +248,13 @@ public class ColoredBlockModel extends SimpleBlockModel {
    * @param facing         Direction of the face
    * @param state          Model state for the face, including UV lock (see {@link ModelHelper#withUvLock(ModelState, boolean)})
    * @param partRotation   Rotation for the part
-   * @param shade          If true, shades the part
+   * @param shadeDirectionOverride  Direction whose shading the part takes instead of its own, null for its own (26.3: was {@code shade})
    * @param lightEmission  Vanilla element light emission
    * @param emissivity     Emissivity for fullbright, -1 will leave forge in charge, 0-15 will override the forge value
    * @return  Baked quad
    */
   public static BakedQuad bakeQuad(Vector3fc posFrom, Vector3fc posTo, CuboidFace face, Material.Baked material, Direction facing, ModelState state,
-                                   @Nullable CuboidRotation partRotation, boolean shade, int lightEmission, int emissivity) {
+                                   @Nullable CuboidRotation partRotation, @Nullable Direction shadeDirectionOverride, int lightEmission, int emissivity) {
     // 1.21.11: the per-vertex lightmap (UV2) is gone; emissivity becomes the quad light emission, which the renderer applies
     // as max(light, emission) per block/sky channel, the same result as the old baked UV2 (max with the world light)
     if (emissivity > 0) {
@@ -262,15 +262,15 @@ public class ColoredBlockModel extends SimpleBlockModel {
     }
     // delegate to the vanilla face bakery, which handles UV lock, winding, normals, and neoforge face data
     // 26.1: the render layer follows the sprite's transparency or the material's force_translucent, see ModelHelper#bakeQuad
-    return ModelHelper.bakeQuad(posFrom, posTo, face, material, facing, state, partRotation, shade, lightEmission);
+    return ModelHelper.bakeQuad(posFrom, posTo, face, material, facing, state, partRotation, shadeDirectionOverride, lightEmission);
   }
 
   /**
-   * Variant of {@link #bakeQuad(Vector3fc, Vector3fc, CuboidFace, Material.Baked, Direction, ModelState, CuboidRotation, boolean, int, int)}
+   * Variant of {@link #bakeQuad(Vector3fc, Vector3fc, CuboidFace, Material.Baked, Direction, ModelState, CuboidRotation, Direction, int, int)}
    * taking a transformation and UV lock flag, matching the 1.21.4 signature.
    */
   public static BakedQuad bakeQuad(Vector3fc posFrom, Vector3fc posTo, CuboidFace face, Material.Baked material, Direction facing, Transformation transform, boolean uvlock,
-                                   @Nullable CuboidRotation partRotation, boolean shade, int emissivity) {
-    return bakeQuad(posFrom, posTo, face, material, facing, ModelHelper.modelState(transform, uvlock), partRotation, shade, 0, emissivity);
+                                   @Nullable CuboidRotation partRotation, @Nullable Direction shadeDirectionOverride, int emissivity) {
+    return bakeQuad(posFrom, posTo, face, material, facing, ModelHelper.modelState(transform, uvlock), partRotation, shadeDirectionOverride, 0, emissivity);
   }
 }

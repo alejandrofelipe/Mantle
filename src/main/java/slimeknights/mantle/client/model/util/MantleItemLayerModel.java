@@ -2,14 +2,12 @@ package slimeknights.mantle.client.model.util;
 
 import com.google.gson.JsonDeserializationContext;
 import com.google.gson.JsonObject;
+import com.mojang.blaze3d.platform.Transparency;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.math.Transformation;
 import net.minecraft.client.resources.model.geometry.BakedQuad;
 import net.minecraft.client.resources.model.sprite.TextureSlots;
-import net.minecraft.client.renderer.chunk.ChunkSectionLayer;
-import net.minecraft.client.renderer.rendertype.RenderType;
 import net.minecraft.client.renderer.texture.SpriteContents;
-import net.minecraft.client.renderer.texture.TextureAtlas;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.client.resources.model.sprite.Material;
 import net.minecraft.client.resources.model.ModelBaker;
@@ -21,7 +19,6 @@ import net.minecraft.core.Direction;
 import net.minecraft.core.Direction.Axis;
 import net.minecraft.resources.Identifier;
 import net.minecraft.util.context.ContextMap;
-import net.neoforged.neoforge.client.NeoForgeRenderTypes;
 import net.neoforged.neoforge.client.model.AbstractUnbakedModel;
 import net.neoforged.neoforge.client.model.ExtendedUnbakedGeometry;
 import net.neoforged.neoforge.client.model.NeoForgeModelProperties;
@@ -57,7 +54,7 @@ import java.util.function.Function;
  * <p>
  * 1.21.5: textures come from the resolved {@link TextureSlots} passed to the {@link UnbakedGeometry}, which bakes all
  * layers into a single {@link QuadCollection}. Per-layer {@link LayerData#renderType()} is not applied by this loader.
- * 26.1: quads carry their render type: item layer quads are translucent, see {@link #getItemRenderType(TextureAtlasSprite)}.
+ * 26.1: quads carry their render type: item layer quads are translucent, see {@code setupQuad}.
  */
 public class MantleItemLayerModel extends AbstractUnbakedModel {
   /** Model loader instance */
@@ -107,19 +104,16 @@ public class MantleItemLayerModel extends AbstractUnbakedModel {
   }
 
   /**
-   * Gets the item render type for item layer quads using the given sprite: NeoForge's unsorted translucent type for the sprite's atlas.
-   * 26.1: replaces {@code getDefaultRenderType(RenderTypeGroup)}. Quads carry their render type, so this is applied when baking the quads
-   * (render layer {@link ChunkSectionLayer#TRANSLUCENT}), matching the 1.21.11 default group {@code RenderTypeGroup(TRANSLUCENT, NeoForgeRenderTypes::getUnsortedTranslucent)}.
+   * Sets the sprite and the item layer quad defaults on the quad builder; baking a quad resets them.
+   * 26.3: item layer quads are translucent; the render types come from vanilla's choice for a translucent sprite of its atlas
+   * ({@code BakedQuad.MaterialInfo#of}, the translucent item or block item sheets and their glint variants), as NeoForge dropped its unsorted
+   * translucent item types. No shading ({@code shade = false} up to 26.2) is the shading of the up face ({@code BlockModelLighter} used
+   * {@code cardinalLighting.up()} for an unshaded quad, now the {@code shadeDirectionOverride}).
    */
-  public static RenderType getItemRenderType(TextureAtlasSprite sprite) {
-    return sprite.atlasLocation().equals(TextureAtlas.LOCATION_BLOCKS) ? NeoForgeRenderTypes.BLOCK_ITEM_UNSORTED_TRANSLUCENT.get() : NeoForgeRenderTypes.ITEM_UNSORTED_TRANSLUCENT.get();
-  }
-
-  /** Sets the sprite and the item layer quad defaults on the quad builder; baking a quad resets them */
   private static void setupQuad(QuadBakingVertexConsumer builder, TextureAtlasSprite sprite) {
-    builder.setSprite(sprite, ChunkSectionLayer.TRANSLUCENT, getItemRenderType(sprite));
+    builder.setSprite(new Material.Baked(sprite, true), Transparency.TRANSLUCENT);
     // TODO: should we customize these?
-    builder.setShade(false);
+    builder.setShadeOverride(Direction.UP);
     builder.setAmbientOcclusion(true);
   }
 

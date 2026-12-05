@@ -25,6 +25,7 @@ import net.minecraft.client.resources.model.cuboid.CuboidFace;
 import net.minecraft.client.resources.model.cuboid.CuboidRotation;
 import net.minecraft.client.resources.model.cuboid.FaceBakery;
 import net.minecraft.client.resources.model.geometry.BakedQuad;
+import net.minecraft.client.resources.model.geometry.ItemQuads;
 import net.minecraft.client.resources.model.sprite.AtlasManager;
 import net.minecraft.client.resources.model.sprite.Material;
 import net.minecraft.client.resources.model.sprite.SpriteId;
@@ -190,7 +191,8 @@ public class ModelHelper {
     layer.setExtents(extents);
     layer.setLocalTransform(transformation);
     properties.applyToLayer(layer, displayContext);
-    layer.prepareQuadList().addAll(quads);
+    // 26.3: the layer takes the quads split into solid and translucent (prepareQuadList is gone), as vanilla's CuboidItemModelWrapper does once per model
+    layer.setQuads(ItemQuads.split(quads));
     return layer;
   }
 
@@ -234,18 +236,18 @@ public class ModelHelper {
    * @param facing         Direction of the face
    * @param state          Model state, including UV lock
    * @param rotation       Element rotation
-   * @param shade          If true, shades the face
+   * @param shadeDirectionOverride  Direction whose shading the face takes instead of its own, null for its own. 26.3: replaces {@code shade}; vanilla's "shade": false became {@code "shade_direction_override"}
    * @param lightEmission  Light emission of the element, the face's own emission wins if larger
    * @return  Baked quad
    */
   public static BakedQuad bakeQuad(Vector3fc from, Vector3fc to, CuboidFace face, Material.Baked material, Direction facing, ModelState state,
-                                   @Nullable CuboidRotation rotation, boolean shade, int lightEmission) {
+                                   @Nullable CuboidRotation rotation, @Nullable Direction shadeDirectionOverride, int lightEmission) {
     CuboidFace.UVs uvs = face.uvs();
     if (uvs == null) {
       uvs = FaceBakery.defaultFaceUV(from, to, facing);
     }
     ExtraFaceData faceData = face.faceData();
-    BakedQuad.MaterialInfo materialInfo = BakedQuad.MaterialInfo.of(material, getTransparency(material, uvs), face.tintIndex(), shade,
+    BakedQuad.MaterialInfo materialInfo = BakedQuad.MaterialInfo.of(material, getTransparency(material, uvs), face.tintIndex(), shadeDirectionOverride,
                                                                      Math.max(lightEmission, faceData.lightEmission()), faceData.ambientOcclusion());
     return FaceBakery.bakeQuad(UNCACHED_INTERNER, from, to, uvs, face.rotation(), materialInfo, facing, state, rotation, faceData);
   }

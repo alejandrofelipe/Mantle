@@ -398,7 +398,7 @@ public class ConnectedModel extends ColoredBlockModel {
           partFaces.put(dir, copyFace(original, texture));
         }
         // add the updated parts into a new model part
-        elements.add(new CuboidModelElement(part.from(), part.to(), partFaces, part.rotation(), part.shade(), part.lightEmission(), part.faceData()));
+        elements.add(new CuboidModelElement(part.from(), part.to(), partFaces, part.rotation(), part.shadeDirectionOverride(), part.lightEmission(), part.faceData()));
       }
 
       // bake the model with the materials resolved at bake time so the suffixed textures resolve

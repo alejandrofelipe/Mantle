@@ -261,7 +261,7 @@ public class SimpleBlockModel extends AbstractUnbakedModel {
    * 26.1: the quad's render layer follows the sprite's transparency, or translucent if the material forces it, see {@link ModelHelper#bakeQuad}.
    */
   public static BakedQuad bakeFace(CuboidModelElement part, CuboidFace face, Material.Baked material, Direction direction, ModelState state) {
-    return ModelHelper.bakeQuad(part.from(), part.to(), face, material, direction, state, part.rotation(), part.shade(), part.lightEmission());
+    return ModelHelper.bakeQuad(part.from(), part.to(), face, material, direction, state, part.rotation(), part.shadeDirectionOverride(), part.lightEmission());
   }
 
   /** Adds a baked face to the builder, applying its cull face rotated by the model state */

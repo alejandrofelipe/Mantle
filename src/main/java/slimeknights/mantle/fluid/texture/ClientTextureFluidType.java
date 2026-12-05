@@ -1,15 +1,16 @@
 package slimeknights.mantle.fluid.texture;
 
-import com.mojang.blaze3d.vertex.PoseStack;
 import lombok.RequiredArgsConstructor;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
-import net.minecraft.client.renderer.SubmitNodeCollector;
+import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.renderer.block.FluidModel;
 import net.minecraft.client.renderer.fog.FogData;
 import net.minecraft.client.renderer.fog.environment.FogEnvironment;
+import net.minecraft.client.renderer.state.level.PlayerRenderState;
 import net.minecraft.client.resources.model.sprite.Material;
+import net.minecraft.core.BlockPos;
 import net.minecraft.resources.Identifier;
 import net.minecraft.util.ARGB;
 import net.neoforged.neoforge.client.extensions.common.IClientFluidTypeExtensions;
@@ -65,12 +66,21 @@ public class ClientTextureFluidType implements IClientFluidTypeExtensions {
     return FluidTextureManager.getCameraTexture(type);
   }
 
+  /**
+   * 26.3: the overlay is extracted into the player render state and submitted later ({@code renderOverlay} is gone): the camera texture is drawn by
+   * a custom fluid overlay renderer, which replaces the water overlay like the 26.2 override did. No camera texture, no overlay, as before.
+   */
   @Override
-  public void renderOverlay(Minecraft mc, PoseStack poseStack, SubmitNodeCollector collector) {
+  public void extractOverlay(Minecraft mc, LocalPlayer player, PlayerRenderState state, BlockPos eyePos, float brightness) {
     FluidTexture data = FluidTextureManager.getData(type);
     Identifier camera = data.camera();
     if (camera != null) {
-      FluidRenderer.submitCamera(mc, poseStack, collector, camera, data.cameraOpacity(), data.color());
+      float opacity = data.cameraOpacity();
+      int color = data.color();
+      state.customFluidOverlayRenderer = (playerState, cameraState, collector, poseStack, sprites, partialTick, hideGui) -> {
+        FluidRenderer.submitCamera(mc, poseStack, collector, camera, opacity, color);
+        return true;
+      };
     }
   }
 

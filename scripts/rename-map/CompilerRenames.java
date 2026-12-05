@@ -23,7 +23,9 @@ import java.util.zip.ZipFile;
  *   <li>(b) {@code method does not override or implement a method from a supertype}: renames the declaration when a
  *       supertype method with that name and arity was renamed;</li>
  *   <li>(m) {@code moved} rows of the overrides file: at a {@code cannot find symbol} caret whose location is the row's
- *       owner (or a subtype), the identifier becomes the replacement ({@code mc.screen -> mc.gui.screen()});</li>
+ *       owner (or a subtype), the identifier becomes the replacement ({@code mc.screen -> mc.gui.screen()}); also at a
+ *       {@code x has private access in Owner} caret when the row's owner is that declaring class
+ *       ({@code living.invulnerableTime -> living.damageCooldownTime});</li>
  *   <li>(k) {@code call} rows of the overrides file: at a {@code no suitable method found for m(A)} caret (or, with
  *       {@code -Xdiags:verbose}, {@code method m in class X cannot be applied to given types}) whose candidates are declared
  *       by the row's owner (or a subtype) and whose argument types match, {@code m} becomes the row's new name
@@ -604,18 +606,20 @@ public class CompilerRenames {
   final Set<String> ambiguous = new TreeSet<>(), unresolvedOverrides = new TreeSet<>(), dead = new TreeSet<>(), skipped = new TreeSet<>(), lowSimilarity = new TreeSet<>();
 
   void run(List<JErr> errs, boolean apply, String logName) throws IOException {
-    int symbolErrors = 0, overrideErrors = 0, callErrors = 0, other = 0;
+    int symbolErrors = 0, overrideErrors = 0, callErrors = 0, privateErrors = 0, other = 0;
     for (JErr e : errs) {
       SrcFile f = files.get(e.file);
       boolean underRoot = roots.stream().anyMatch(r -> e.file.startsWith(r));
       boolean sym = e.msg.equals("cannot find symbol") || e.msg.startsWith("invalid method reference");
       boolean ovr = e.msg.startsWith("method does not override or implement a method from a supertype");
       boolean call = !callsByMethod.isEmpty() && (NO_SUITABLE.matcher(e.msg).matches() || CANNOT_APPLY.matcher(e.msg).matches());
-      if (!sym && !ovr && !call) { other++; continue; }
+      boolean priv = PRIVATE_ACCESS.matcher(e.msg).matches();
+      if (!sym && !ovr && !call && !priv) { other++; continue; }
       if (f == null || !underRoot) { skipped.add(rel(e.file) + ":" + e.line + " not under --root: " + e.msg); continue; }
       if (sym && (e.symbol.startsWith("method ") || e.symbol.startsWith("variable "))) { symbolErrors++; onSymbol(e, f); }
       else if (ovr) { overrideErrors++; onOverride(e, f); }
       else if (call) { if (onCall(e, f)) callErrors++; else other++; }
+      else if (priv) { if (onPrivate(e, f)) privateErrors++; else other++; }
       else other++;
     }
     findDeadOverrides();
@@ -626,7 +630,7 @@ public class CompilerRenames {
     for (Edit ed : edits) if (seen.add(ed.file + "|" + ed.start)) byFile.computeIfAbsent(ed.file, k -> new ArrayList<>()).add(ed);
     int count = 0, written = 0;
     System.out.println("compiler-renames: " + (apply ? "APPLY" : "DRY RUN (nothing written; pass --apply to rewrite)"));
-    System.out.println("  log:   " + logName + "  (errors raw=" + rawErrors + " unique=" + errs.size() + "; symbol=" + symbolErrors + " override=" + overrideErrors + " call=" + callErrors + " other=" + other + ")");
+    System.out.println("  log:   " + logName + "  (errors raw=" + rawErrors + " unique=" + errs.size() + "; symbol=" + symbolErrors + " override=" + overrideErrors + " call=" + callErrors + " private=" + privateErrors + " other=" + other + ")");
     System.out.println("  roots: " + roots + "  (" + files.size() + " source files indexed)");
     System.out.println();
     System.out.println("Edits:");
@@ -765,6 +769,38 @@ public class CompilerRenames {
     if (why != null) { unresolvedOverrides.add(where + "  " + label + "  MOVED, not rewritten: " + why + "  (" + typeName + ")"); return true; }
     edits.add(new Edit(f.path, pos, name, mv.replacement, "a:moved " + simpleOwner(mv.owner)));
     return true;
+  }
+
+  // javac: "x has private access in Owner" / "m(A) has private access in Owner" (Owner = the declaring class)
+  static final Pattern PRIVATE_ACCESS = Pattern.compile("^([A-Za-z_$][\\w$]*)(\\(.*\\))? has private access in (.+)$");
+
+  /**
+   * A member that became private while another member took over its role (MC 26.3: {@code Entity#invulnerableTime} is
+   * private, {@code LivingEntity#damageCooldownTime} is the living entities' damage cooldown): a {@code moved} line whose owner
+   * is the declaring class javac names (FQN or simple name) replaces the identifier at the caret. A receiver of a type that
+   * lacks the replacement then fails loudly ({@code cannot find symbol}) in the next compile. Without a moved line a
+   * {@code hint} for the member is listed. True when a moved line or hint applied.
+   */
+  boolean onPrivate(JErr e, SrcFile f) {
+    Matcher pm = PRIVATE_ACCESS.matcher(e.msg);
+    if (!pm.matches()) return false;
+    String name = pm.group(1), owner = stripGenerics(pm.group(3)).trim();
+    boolean isMethod = pm.group(2) != null;
+    Set<String> owners = new LinkedHashSet<>();
+    for (String o : movesByOwner.keySet()) if (namesOwner(owner, o)) owners.add(o);
+    for (String o : hintsByOwner.keySet()) if (namesOwner(owner, o)) owners.add(o);
+    String where = rel(f.path) + ":" + e.line;
+    if (onMoved(e, f, name, isMethod, owners, where, owner)) return true;
+    String hint = hintText(name, owners);
+    if (hint.isEmpty()) return false;
+    unresolvedOverrides.add(where + "  " + name + " (private access)" + hint);
+    return true;
+  }
+
+  /** javac names a class by its simple name (nested: Outer.Inner) or its FQN */
+  static boolean namesOwner(String javacName, String internal) {
+    String s = simpleOwner(internal), fqn = internal.replace('/', '.').replace('$', '.');
+    return javacName.equals(s) || javacName.equals(fqn) || fqn.endsWith("." + javacName);
   }
 
   // javac: several overloads ("no suitable method found for m(A)" + "method Owner.m(B) is not applicable" lines) or, with

@@ -1,8 +1,10 @@
 // Flow gate: make javac keep reporting method-body errors past the first attribution failure, and lift the 100-error
-// cap, so a port's compile errors can be triaged by category and fed to Invoke-CompilerRenames.ps1.
+// cap, so a port's compile errors can be triaged by category and fed to Invoke-CompilerRenames.ps1. -Xdiags:verbose makes javac
+// report a call whose only surviving overload rejects the argument as "method m in class X cannot be applied to given types"
+// at the call instead of "incompatible types" at the argument, which the applier's 'call' lines need (README).
 // Usage: gradlew -p <repo> compileJava --init-script <this file>   (Gradle prints each error twice; the tools dedupe)
 allprojects {
     tasks.withType(JavaCompile).configureEach {
-        options.compilerArgs += ['-XDshould-stop.ifError=FLOW', '-Xmaxerrs', '10000']
+        options.compilerArgs += ['-XDshould-stop.ifError=FLOW', '-Xmaxerrs', '10000', '-Xdiags:verbose']
     }
 }

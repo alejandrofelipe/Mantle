@@ -56,6 +56,8 @@ try {
     'method net.minecraft.fix.Types decal (Ljava/lang/String;)Ljava/lang/String; -'
     'field net.minecraft.fix.Mob swingTime * -'
     'method net.minecraft.fix.Behaviour$StateBase blocksMotion ()Z -'
+    'class net.minecraft.fix.brewing.Brew -'
+    'class net.minecraft.fix.Unrelated -'
     'moved net.minecraft.fix.Minecraft screen gui.screen()'
     'moved net.minecraft.fix.Minecraft setScreen gui.setScreen'
     'moved net.minecraft.fix.Minecraft tick gui.tick'
@@ -106,6 +108,12 @@ try {
   $null = & pwsh -NoProfile -File $tool -OldJar $oldJar -NewJar $newJar -Out $ctl 2>&1
   $ctlMembers = Get-Content (Join-Path $ctl 'members.tsv') -Raw
   Assert-Case 'control: without the overrides both wrong pairs are produced (desc-unique)' ($ctlMembers -match "field`tnet/minecraft/fix/Mob`tnet/minecraft/fix/Mob`tswingTime`tdamageCooldownTime`tI`tI`t0`tdesc-unique" -and $ctlMembers -match "method`tnet/minecraft/fix/Behaviour\`$StateBase`tnet/minecraft/fix/Behaviour\`$StateBase`tblocksMotion`tisLightPermeable`t\(\)Z`t\(\)Z`t0`tdesc-unique") $ctlMembers
+  # M9 Phase 0: a class pair that is another class (26.3 NeoForge brewing.BrewingRecipe -> vanilla crafting.BrewingRecipe)
+  # rejected with 'class <old> -'; the control run pairs it by its unique simple name
+  Assert-Case "rejected class (class <old> -): no pair, no class rule" ($classes -notmatch "net/minecraft/fix/brewing/Brew`t" -and $map -notmatch 'fix\.brewing\.Brew') "$classes $map"
+  Assert-Case 'rejected class listed in removed.tsv as forced' ($removed -match "(?m)^class`tnet/minecraft/fix/brewing/Brew`tforced\r?$") $removed
+  Assert-Case 'rejected class that still exists in the new jar: warning' ($warnings -match 'rejected class net\.minecraft\.fix\.Unrelated still exists in the new jar') $warnings
+  Assert-Case 'control: without the overrides the moved pair is produced' ((Get-Content (Join-Path $ctl 'classes.tsv') -Raw) -match "net/minecraft/fix/brewing/Brew`tnet/minecraft/fix/crafting/Brew`tmoved") (Get-Content (Join-Path $ctl 'classes.tsv') -Raw)
 
   Assert-Case 'map: class rules use $ for nested and dotted packages' ($map -match '(?m)^class net\.minecraft\.fix\.Graphics net\.minecraft\.fix\.GraphicsExtractor$') $map
   Assert-Case 'map: implied nested rule omitted' ($map -notmatch 'Graphics\$Pose') $map
@@ -170,6 +178,9 @@ try {
   Set-Content -LiteralPath $ov -Value 'class net.minecraft.fix.Nope net.minecraft.fix.Graphics'
   $r = & pwsh -NoProfile -File $tool -OldJar $oldJar -NewJar $newJar -Out $out -Overrides $ov 2>&1 | Out-String
   Assert-Case 'override naming a missing class exits 2' ($LASTEXITCODE -eq 2 -and $r -match 'old class not in old jar') $r
+  Set-Content -LiteralPath $ov -Value 'class net.minecraft.fix.Nope -'
+  $r = & pwsh -NoProfile -File $tool -OldJar $oldJar -NewJar $newJar -Out $out -Overrides $ov 2>&1 | Out-String
+  Assert-Case 'class reject naming a missing class exits 2' ($LASTEXITCODE -eq 2 -and $r -match 'old class not in old jar') $r
   Set-Content -LiteralPath $ov -Value @('moved net.minecraft.fix.Nope screen gui.screen()', 'moved net.minecraft.fix.Minecraft screen')
   $r = & pwsh -NoProfile -File $tool -OldJar $oldJar -NewJar $newJar -Out $out -Overrides $ov 2>&1 | Out-String
   Assert-Case 'bad moved lines exit 2 (owner not in the new jar, missing replacement)' ($LASTEXITCODE -eq 2 -and $r -match 'line 1: moved owner not in new jar' -and $r -match 'line 2: moved <owner> <member> <replacement>') $r

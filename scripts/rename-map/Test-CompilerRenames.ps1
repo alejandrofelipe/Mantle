@@ -119,6 +119,7 @@ try {
     'moved net.minecraft.fix.Minecraft getMainRenderTarget gameRenderer.mainRenderTarget'
     'call net.minecraft.fix.PoseStack mulPose org.joml.fix.Quaternionfc rotate'
     'call net.minecraft.fix.Single only org.joml.fix.Quaternionfc turn'
+    'moved net.minecraft.fix.Actor invulnerableTime damageCooldownTime'
   )
   $script:members = Join-Path $tmp 'members.tsv'
   $null = & pwsh -NoProfile -File (Join-Path $PSScriptRoot 'Find-ApiRenames.ps1') -OldJar $oldJar -NewJar $script:newJar -Out (Join-Path $tmp 'diff') -Overrides $ov -MembersOut $script:members
@@ -269,10 +270,16 @@ public class UsesPose {
 	}
 }
 '@).Replace("`r`n", "`n").Replace("`n", "`r`n"))
-  function Invoke-Javac3([string] $out, [string] $log, [switch] $Verbose) {
+  function Invoke-Javac3([string] $out, [string] $log, [switch] $FlowGate) {
     New-Item -ItemType Directory -Force $out | Out-Null
-    $extra = @(if ($Verbose) { '-Xdiags:verbose' })
-    & (Join-Path $env:JAVA_HOME 'bin/javac') -d $out -cp $script:newJar '-XDshould-stop.ifError=FLOW' -Xmaxerrs 1000 @extra $cFile *> $log
+    if ($FlowGate) {
+      # the javac flags of flow.init.gradle itself (the compile the port runs), so the single-candidate form is covered there
+      $gate = [regex]::Match((Get-Content -Raw (Join-Path $PSScriptRoot 'flow.init.gradle')), 'compilerArgs\s*\+=\s*\[([^\]]*)\]').Groups[1].Value
+      $flags = @([regex]::Matches($gate, "'([^']*)'") | ForEach-Object { $_.Groups[1].Value })
+      & (Join-Path $env:JAVA_HOME 'bin/javac') -d $out -cp $script:newJar @flags $cFile *> $log
+    } else {
+      & (Join-Path $env:JAVA_HOME 'bin/javac') -d $out -cp $script:newJar '-XDshould-stop.ifError=FLOW' -Xmaxerrs 1000 $cFile *> $log
+    }
   }
   function Invoke-Applier3([string] $log, [switch] $Apply) {
     $a = @('-NoProfile', '-File', (Join-Path $PSScriptRoot 'Invoke-CompilerRenames.ps1'), '-Log', $log, '-Members', $script:members, '-Jar', $script:newJar, '-Root', (Join-Path $tmp 'client3'))
@@ -298,13 +305,62 @@ public class UsesPose {
   $c1s = Invoke-Applier3 $k1 -Apply
   Assert-Case 'call: re-applying a stale log changes nothing (line 19 keeps mulPose(m))' ($c1s.Out -match 'edits=0 ' -and [System.IO.File]::ReadAllText($cFile) -eq $t3 -and $c1s.Out -match 'UsesPose\.java:19  PoseStack#mulPose\(Quaternionf\) -> rotate  CALL, not rewritten: the source line changed') ($c1s.Out + [System.IO.File]::ReadAllText($cFile))
   $k2 = Join-Path $tmp 'k2.log'
-  Invoke-Javac3 (Join-Path $tmp 'k2') $k2 -Verbose
+  Invoke-Javac3 (Join-Path $tmp 'k2') $k2 -FlowGate
   $c2 = Invoke-Applier3 $k2 -Apply
-  Assert-Case 'call: -Xdiags:verbose single-candidate form ("method only in class Single cannot be applied") rewritten' ((Get-Content -Raw $k2) -match 'error: method only in class Single cannot be applied to given types' -and $c2.Out -match 'UsesPose\.java:20  only -> turn  \[a:call-rule Single\]' -and $c2.Out -match 'edits=1 ') ($c2.Out + (Get-Content -Raw $k2))
+  Assert-Case 'call: flow.init.gradle compiles with -Xdiags:verbose: single-candidate form ("method only in class Single cannot be applied") rewritten' ((Get-Content -Raw $k2) -match 'error: method only in class Single cannot be applied to given types' -and $c2.Out -match 'UsesPose\.java:20  only -> turn  \[a:call-rule Single\]' -and $c2.Out -match 'edits=1 ') ($c2.Out + (Get-Content -Raw $k2))
   $k3 = Join-Path $tmp 'k3.log'
   Invoke-Javac3 (Join-Path $tmp 'k3') $k3
   $left4 = @(Get-Content $k3 | Select-String ': error: ' | ForEach-Object { $_.Line.Trim() })
   Assert-Case 'call: recompile leaves only the uncovered argument type and the unrelated owner' ($left4.Count -eq 2 -and ($left4 -join "`n") -match 'UsesPose\.java:17: error: no suitable method found for mulPose\(Vector3f\)' -and ($left4 -join "`n") -match 'UsesPose\.java:24: error: no suitable method found for mulPose\(Quaternionf\)') ($left4 -join "`n")
+
+  # --- 'moved' at 'has private access': Entity#invulnerableTime private in 26.3, LivingEntity#damageCooldownTime took over ---
+  $pDir = Join-Path $tmp 'client5/src/main/java/client5'
+  New-Item -ItemType Directory -Force $pDir | Out-Null
+  $pFile = Join-Path $pDir 'UsesActor.java'
+  [System.IO.File]::WriteAllText($pFile, (@'
+package client5;
+
+import net.minecraft.fix.Actor;
+import net.minecraft.fix.Living;
+
+public class UsesActor {
+	void run(Living living, Actor actor) {
+		living.invulnerableTime = 0;
+		int t = living.invulnerableTime + 1;
+		actor.invulnerableTime = 0;
+		String str = "living.invulnerableTime stays in this string";
+	}
+}
+'@).Replace("`r`n", "`n").Replace("`n", "`r`n"))
+  function Invoke-Javac5([string] $out, [string] $log) {
+    New-Item -ItemType Directory -Force $out | Out-Null
+    & (Join-Path $env:JAVA_HOME 'bin/javac') -d $out -cp $script:newJar '-XDshould-stop.ifError=FLOW' -Xmaxerrs 1000 $pFile *> $log
+  }
+  function Invoke-Applier5([string] $log, [string] $members, [switch] $Apply) {
+    $a = @('-NoProfile', '-File', (Join-Path $PSScriptRoot 'Invoke-CompilerRenames.ps1'), '-Log', $log, '-Members', $members, '-Jar', $script:newJar, '-Root', (Join-Path $tmp 'client5'))
+    if ($Apply) { $a += '-Apply' }
+    $o = & pwsh @a 2>&1 | Out-String
+    [pscustomobject]@{ Exit = $LASTEXITCODE; Out = $o }
+  }
+  $p1 = Join-Path $tmp 'p1.log'
+  Invoke-Javac5 (Join-Path $tmp 'p1') $p1
+  Assert-Case 'private: javac reports the field as private access (not cannot find symbol)' ((Get-Content -Raw $p1) -match 'UsesActor\.java:8: error: invulnerableTime has private access in Actor') (Get-Content -Raw $p1)
+  # control: without the moved line the applier leaves the spots alone
+  $noMoved = Join-Path $tmp 'members-no-moved.tsv'
+  Get-Content $script:members | Where-Object { $_ -notmatch "^moved`tnet/minecraft/fix/Actor`t" } | Set-Content -LiteralPath $noMoved
+  $p0 = Invoke-Applier5 $p1 $noMoved
+  Assert-Case 'private: control without the moved line edits nothing' ($p0.Out -match 'edits=0 ' -and $p0.Out -match ' private=0 ') $p0.Out
+  $pa = Invoke-Applier5 $p1 $script:members -Apply
+  Assert-Case 'private: field on the subclass receiver rewritten (assignment and read)' ($pa.Out -match 'UsesActor\.java:8  invulnerableTime -> damageCooldownTime  \[a:moved Actor\]' -and $pa.Out -match 'UsesActor\.java:9  invulnerableTime -> damageCooldownTime  \[a:moved Actor\]') $pa.Out
+  Assert-Case 'private: summary counts the private-access spots' ($pa.Out -match ' private=3 ' -and $pa.Out -match 'edits=3 .* moved=3 ') $pa.Out
+  $tp = [System.IO.File]::ReadAllText($pFile)
+  Assert-Case 'private: rewritten text (string untouched, CRLF kept)' ($tp.Contains("`t`tliving.damageCooldownTime = 0;`r`n") -and $tp.Contains('int t = living.damageCooldownTime + 1;') -and $tp.Contains('"living.invulnerableTime stays in this string"')) $tp
+  $p2 = Join-Path $tmp 'p2.log'
+  Invoke-Javac5 (Join-Path $tmp 'p2') $p2
+  $leftP = @(Get-Content $p2 | Select-String ': error: ' | ForEach-Object { $_.Line.Trim() })
+  Assert-Case 'private: a receiver without the replacement fails loudly in the next compile (base-class Actor only)' ($leftP.Count -eq 1 -and ($leftP -join "`n") -match 'UsesActor\.java:10: error: cannot find symbol') ((Get-Content -Raw $p2))
+  $ps = Invoke-Applier5 $p1 $script:members -Apply
+  Assert-Case 'private: re-applying a stale log changes nothing' ($ps.Out -match 'edits=0 ' -and [System.IO.File]::ReadAllText($pFile) -eq $tp) $ps.Out
 
   # --- NeoForge: one member table from MC + NeoForge jars; -Jar with the NeoForge jar resolves NeoForge types ---
   $oldNf = Join-Path $tmp 'old-nf.jar'; $newNf = Join-Path $tmp 'new-nf.jar'

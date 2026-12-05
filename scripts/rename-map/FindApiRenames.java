@@ -262,6 +262,7 @@ public class FindApiRenames {
 
     // overrides
     Map<String, String> forcedClasses = new LinkedHashMap<>();
+    Set<String> rejectedClasses = new HashSet<>();
     List<String[]> forcedMembers = new ArrayList<>();
     List<Hint> hints = new ArrayList<>();
     List<Rule> extraRules = new ArrayList<>();
@@ -282,6 +283,12 @@ public class FindApiRenames {
             if (p.length != 2) { overrideErrors.add("line " + ln + ": class <old> <new>"); continue; }
             String o = p[0].replace('.', '/'), n = p[1].replace('.', '/');
             if (!oldJar.containsKey(o)) overrideErrors.add("line " + ln + ": old class not in old jar: " + p[0]);
+            if (n.equals("-")) {
+              // class <old> -: removed without a successor, never paired (its nested classes need their own lines)
+              if (newJar.containsKey(o)) overrideWarnings.add("line " + ln + ": rejected class " + p[0] + " still exists in the new jar (it is never paired anyway)");
+              rejectedClasses.add(o);
+              continue;
+            }
             if (!newJar.containsKey(n)) overrideErrors.add("line " + ln + ": new class not in new jar: " + p[1]);
             forcedClasses.put(o, n);
           }
@@ -342,7 +349,9 @@ public class FindApiRenames {
       System.exit(2);
     }
 
-    List<String> removed = oldJar.keySet().stream().filter(k -> !newJar.containsKey(k)).sorted().toList();
+    List<String> removedAll = oldJar.keySet().stream().filter(k -> !newJar.containsKey(k)).sorted().toList();
+    // rejected classes ('class <old> -') take part in no pairing pass
+    List<String> removed = removedAll.stream().filter(k -> !rejectedClasses.contains(k)).toList();
     TreeSet<String> added = new TreeSet<>();
     for (String k : newJar.keySet()) if (!oldJar.containsKey(k)) added.add(k);
     Map<String, String> classMap = new TreeMap<>(), how = new HashMap<>();
@@ -531,7 +540,7 @@ public class FindApiRenames {
     for (String on : new TreeSet<>(oldJar.keySet())) {
       String nn = classMap.getOrDefault(on, on);
       Cls oc = oldJar.get(on), nc = newJar.get(nn);
-      if (nc == null) { removedRows.add("class\t" + on); continue; }
+      if (nc == null) { removedRows.add("class\t" + on + (rejectedClasses.contains(on) ? "\tforced" : "")); continue; }
       for (String kind : List.of("method", "field")) {
         boolean isMethod = kind.equals("method");
         List<Member> om = (isMethod ? oc.methods : oc.fields).stream().filter(x -> !x.isPrivate && !x.name.equals("<init>")).toList();
@@ -681,7 +690,7 @@ public class FindApiRenames {
     Files.write(out.resolve("map.txt"), map);
     long renamedCount = classMap.entrySet().stream().filter(e -> !simple(e.getKey()).equals(simple(e.getValue()))).count();
     System.out.printf(Locale.ROOT, "old=%d new=%d removedClasses=%d addedClasses=%d classPairs=%d (renamed=%d moved=%d) mapRules=%d methodRenames=%d fieldRenames=%d fieldMoves=%d (weak=%d) collectionRules=%d hints=%d moved=%d calls=%d changed=%d warnings=%d unmatched=%d%n",
-      oldJar.size(), newJar.size(), removed.size(), added.size(), classMap.size(), renamedCount, classMap.size() - renamedCount,
+      oldJar.size(), newJar.size(), removedAll.size(), added.size(), classMap.size(), renamedCount, classMap.size() - renamedCount,
       nestedRules.size() + forcedRules.size() + renamedRules.size() + movedRules.size() + extra.size() + fieldRules.size() + collectionLines.size(),
       methodCount, fieldCount, fieldRules.size(), weakFieldRules.size(), collectionLines.size(), hints.size(), moves.size(), calls.size(), changedRows.size(), warnings.size(), removedRows.size());
     for (String w : warnings) System.out.println("WARNING: " + w);

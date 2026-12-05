@@ -16,7 +16,11 @@
 # damageCooldownTime) and a method of a nested class (Behaviour$StateBase.blocksMotion -> isLightPermeable); a rename
 # shadowed by surviving overloads for 'call' lines (PoseStack#mulPose(Quaternionfc) -> rotate while mulPose(Matrix4fc) /
 # mulPose(Transformation) remain; Single#only(Quaternionfc) -> turn while only(Matrix4fc) remains: javac's single-candidate
-# form). $JomlFix: a library outside net.minecraft (in both jars, ignored by the default --prefix).
+# form). M9 Phase 0: a moved class that is another class (NeoForge brewing.BrewingRecipe -> vanilla crafting.BrewingRecipe:
+# brewing.Brew -> crafting.Brew, paired as moved by its unique simple name) for a 'class <old> -' line.
+# A field made private while a subclass field took over its role (Entity#invulnerableTime -> LivingEntity#damageCooldownTime:
+# Actor#invulnerableTime private, Living#damageCooldownTime) for a 'moved' line applied at 'has private access'.
+# $JomlFix: a library outside net.minecraft (in both jars, ignored by the default --prefix).
 
 $JomlFix = @{
   'org/joml/fix/Quaternionfc.java' = 'package org.joml.fix; public interface Quaternionfc {}'
@@ -74,6 +78,9 @@ public abstract class Screen implements Renderable {
   'net/minecraft/fix/Types.java'              = 'package net.minecraft.fix; public class Types { public static String cutout(String t) { return t; } public static String cutoutNoCull(String t) { return t; } public static String decal(String t) { return t; } public static String cutoutAlt(String t) { return t; } }'
   'net/minecraft/fix/a/Thing.java'           = 'package net.minecraft.fix.a; public class Thing { public int size() { return 0; } public String name() { return ""; } public void tick() {} }'
   'net/minecraft/fix/a/Gone.java'             = 'package net.minecraft.fix.a; public class Gone { public void x() {} }'
+  'net/minecraft/fix/brewing/Brew.java'        = 'package net.minecraft.fix.brewing; public class Brew { public boolean isInput(String s) { return true; } }'
+  'net/minecraft/fix/Actor.java'                = 'package net.minecraft.fix; public class Actor { public int invulnerableTime; }'
+  'net/minecraft/fix/Living.java'               = 'package net.minecraft.fix; public class Living extends Actor { public float health() { return 1; } }'
   'net/minecraft/fix/model/BlockElement.java' = @'
 package net.minecraft.fix.model;
 public class BlockElement {
@@ -151,6 +158,9 @@ public abstract class Screen implements Renderable {
   'net/minecraft/fix/Types.java'                   = 'package net.minecraft.fix; public class Types { public static String cutoutCull(String t) { return t; } public static String cutout(String t) { return t; } }'
   'net/minecraft/fix/b/Thing.java'                    = 'package net.minecraft.fix.b; public class Thing { public int size() { return 0; } public String name() { return ""; } public void tick() {} }'
   'net/minecraft/fix/b/Replacement.java'              = 'package net.minecraft.fix.b; public class Replacement { public void y(int a) {} }'
+  'net/minecraft/fix/crafting/Brew.java'               = 'package net.minecraft.fix.crafting; public class Brew { public boolean matches(Object input, int level) { return false; } }'
+  'net/minecraft/fix/Actor.java'                       = 'package net.minecraft.fix; public class Actor { private int invulnerableTime; public int getInvulnerableTime() { return invulnerableTime; } }'
+  'net/minecraft/fix/Living.java'                      = 'package net.minecraft.fix; public class Living extends Actor { public int damageCooldownTime; public float health() { return 1; } }'
   'net/minecraft/fix/cuboid/CuboidModelElement.java'  = @'
 package net.minecraft.fix.cuboid;
 public class CuboidModelElement {

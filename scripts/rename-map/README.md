@@ -12,7 +12,7 @@ reproducible commit instead of an ad-hoc script per milestone. Default is a **dr
 | `Find-StaleAccessTransformer.ps1` | checks `accesstransformer.cfg` entries against the target jar (see below); tests: `Test-FindStaleAccessTransformer.ps1` (needs `JAVA_HOME` = a JDK) |
 | `Find-ApiRenames.ps1` + `FindApiRenames.java` | jar-to-jar API diff: generates `maps/<version>.txt` (class rules) and `maps/<version>-members.tsv` (member table) from `maps/<version>.overrides.txt` (see below); tests: `Test-FindApiRenames.ps1` |
 | `Invoke-CompilerRenames.ps1` + `CompilerRenames.java` | compiler-driven member renames from a flow-gate compile log + the member table (see below); tests: `Test-CompilerRenames.ps1` |
-| `flow.init.gradle` | Gradle init script: javac keeps reporting past attribution errors, no 100-error cap |
+| `flow.init.gradle` | Gradle init script: javac keeps reporting past attribution errors, no 100-error cap, `-Xdiags:verbose` |
 | `Test-ApiFixtures.ps1` | the two tiny fixture APIs both Java tools are tested on (dot-sourced) |
 | `Convert-NullableToJSpecify.ps1` | jsr305 `javax.annotation.*` → JSpecify `@Nullable` with type-use placement (see below); tests: `Test-ConvertNullableToJSpecify.ps1` |
 
@@ -129,7 +129,9 @@ old/new descriptor, static, how): per class pair, removed vs added members group
 `desc-unique(score)`, a larger group is paired greedily by name similarity (`name-tiebreak(score)`, ≥ 0.3, exact ties
 skipped) — `Screen#render`/`renderBackground` → `extractRenderState`/`extractBackground`. The score is the name similarity:
 a low score on a `desc-unique` row (`incrementFrameNumber` → `endFrame`) is a guess the applier lists for review.
-Overrides file lines: `class <old> <new>`, `method|field <oldOwner> <oldName> <oldDesc|*> <newName>`,
+Overrides file lines: `class <old> <new>` (`<new>` `-`: the class is removed without a successor and takes part in no
+pairing pass, listed in `removed.tsv` as `forced`; M9: NeoForge `brewing.BrewingRecipe` was paired with the unrelated vanilla
+`crafting.BrewingRecipe` by its simple name; nested classes need their own line), `method|field <oldOwner> <oldName> <oldDesc|*> <newName>`,
 `hint <owner> <name> <message>` (printed by the applier for an override/call with no rename, e.g. `renderBg`),
 `rule <kind> <old> <new>` (copied into the map), `moved <owner> <member> <replacement>` (M8+, see "Moved members" below;
 copied into the member table as a `moved` row), `call <owner> <method> <argType[,argType...]> <newName>` (M9+, see
@@ -187,6 +189,14 @@ renames; the summary line ends with `moved=<n>` edits. A `moved` member that sti
 jar diff (only rejected call sites are rewritten). Members whose replacement is not receiver-relative (`Options#hideGui` →
 `mc.gui.hud.isHidden()`) stay a `hint`.
 
+**Members made private (M9+).** When a member became private while another took over its role (MC 26.3:
+`Entity#invulnerableTime` is private, living entities keep their damage cooldown in `LivingEntity#damageCooldownTime`),
+javac reports `invulnerableTime has private access in Entity`, not `cannot find symbol`. A `moved` line whose `<owner>` is
+that declaring class (`moved net.minecraft.world.entity.Entity invulnerableTime damageCooldownTime`) is applied at such a
+caret too, with the same refusals; a receiver whose type lacks the replacement (a plain `Entity`) then fails as `cannot find
+symbol` in the next compile and is fixed by hand. Without a `moved` line, a `hint` for the member is listed. The header line
+counts these spots as `private=<n>`.
+
 **Renames shadowed by a surviving overload (`call` lines, M9+).** MC 26.3 renamed `PoseStack#mulPose(Quaternionfc)` to
 `rotate(Quaternionfc)` while `mulPose(Matrix4fc)` / `mulPose(Transformation)` remain, so an old `ps.mulPose(quaternion)` is
 never `cannot find symbol` (the table row `mulPose -> rotate` exists, desc-unique, but nothing triggers it): javac prints
@@ -211,7 +221,7 @@ supertype's candidates. A call on an unrelated owner with the same method name, 
 (`mulPose(Vector3f)`, listed as `CALL rule not applied`), is not touched. Like `moved`, only a caret javac pinned is
 rewritten (a stale log is listed, not applied: the other `mulPose` on the line may be an overload that compiles). With a
 **single** surviving overload javac's compact diagnostics print `incompatible types: A cannot be converted to B` at the
-argument, which is not handled; compile with `-Xdiags:verbose` (not part of `flow.init.gradle`) to get `method m in class
+argument, which is not handled; `flow.init.gradle` compiles with `-Xdiags:verbose` (since M9 Phase 0) to get `method m in class
 Owner cannot be applied to given types;` + `found: A`, which is. Varargs are not expanded (the argument count must equal
 the line's). The summary line ends with `calls=<n>` edits.
 

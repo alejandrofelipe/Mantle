@@ -4,9 +4,12 @@ import com.google.errorprone.annotations.CanIgnoreReturnValue;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.level.storage.loot.LootPool;
 import net.minecraft.world.level.storage.loot.LootTable;
+import net.minecraft.world.level.storage.loot.entries.LootPoolEntries;
 import net.minecraft.world.level.storage.loot.entries.LootPoolEntryContainer;
 import slimeknights.mantle.Mantle;
+import slimeknights.mantle.data.loadable.Loadable;
 import slimeknights.mantle.data.loadable.Loadables;
+import slimeknights.mantle.data.loadable.common.CodecLoadable;
 import slimeknights.mantle.data.loadable.primitive.StringLoadable;
 import slimeknights.mantle.data.loadable.record.RecordLoadable;
 
@@ -29,9 +32,11 @@ public record LootTableInjection(Identifier name, List<LootPoolInjection> pools)
    * Record holding a list of entries to inject into the given pool
    */
   public record LootPoolInjection(String name, LootPoolEntryContainer[] entries) {
+    private static final Loadable<LootPoolEntryContainer> ENTRY = new CodecLoadable<>(LegacyLootKeys.rejectingEntry(LootPoolEntries.CODEC));
     public static final RecordLoadable<LootPoolInjection> LOADABLE = RecordLoadable.create(
       StringLoadable.DEFAULT.requiredField("name", LootPoolInjection::name),
-      Loadables.LOOT_ENTRY.list(1).requiredField("entries", pool -> List.of(pool.entries)),
+      // 26.3: entries with the 26.2 conditions / functions keys are rejected, see LegacyLootKeys
+      ENTRY.list(1).requiredField("entries", pool -> List.of(pool.entries)),
       LootPoolInjection::new);
 
     public LootPoolInjection(String name, List<LootPoolEntryContainer> entries) {

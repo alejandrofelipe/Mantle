@@ -24,12 +24,13 @@ import java.util.Optional;
 
 /** Loot modifier to replace an item with another */
 public class ReplaceItemLootModifier extends LootModifier {
-  public static final MapCodec<ReplaceItemLootModifier> CODEC = RecordCodecBuilder.mapCodec(inst -> codecStart(inst).and(
+  /** 26.3: rejects the 26.2 {@code conditions} / {@code functions} keys, see {@link LegacyLootKeys} */
+  public static final MapCodec<ReplaceItemLootModifier> CODEC = LegacyLootKeys.rejecting(RecordCodecBuilder.mapCodec(inst -> codecStart(inst).and(
     inst.group(
       Ingredient.CODEC.fieldOf("original").forGetter(m -> m.original),
       ItemOutput.REQUIRED_STACK_CODEC.fieldOf("replacement").forGetter(m -> m.replacement),
       LootItemFunctions.CODEC.optionalFieldOf("modifier").forGetter(m -> m.modifier)
-    )).apply(inst, ReplaceItemLootModifier::new));
+    )).apply(inst, ReplaceItemLootModifier::new)));
 
   /** Ingredient to test for the original item */
   private final Ingredient original;

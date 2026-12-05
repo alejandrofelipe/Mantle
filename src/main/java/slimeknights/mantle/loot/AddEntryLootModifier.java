@@ -25,10 +25,11 @@ import java.util.function.Consumer;
 
 /** Loot modifier to inject an additional loot entry into an existing table */
 public class AddEntryLootModifier extends LootModifier {
-  public static final MapCodec<AddEntryLootModifier> CODEC = RecordCodecBuilder.mapCodec(inst -> codecStart(inst).and(inst.group(
+  /** 26.3: rejects the 26.2 {@code conditions} / {@code functions} keys, here and in the entry, see {@link LegacyLootKeys} */
+  public static final MapCodec<AddEntryLootModifier> CODEC = LegacyLootKeys.rejecting(RecordCodecBuilder.mapCodec(inst -> codecStart(inst).and(inst.group(
     ILootModifierCondition.CODEC.listOf().fieldOf("post_conditions").forGetter(m -> m.modifierConditions),
-    LootPoolEntries.CODEC.fieldOf("entry").forGetter(m -> m.entry),
-    LootItemFunctions.CODEC.optionalFieldOf("modifier").forGetter(m -> m.modifier))).apply(inst, AddEntryLootModifier::new));
+    LegacyLootKeys.rejectingEntry(LootPoolEntries.CODEC).fieldOf("entry").forGetter(m -> m.entry),
+    LootItemFunctions.CODEC.optionalFieldOf("modifier").forGetter(m -> m.modifier))).apply(inst, AddEntryLootModifier::new)));
 
   /** Additional conditions that can consider the previously generated loot */
   private final List<ILootModifierCondition> modifierConditions;

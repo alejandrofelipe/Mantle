@@ -14,6 +14,7 @@ import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.random.WeightedList;
 import net.minecraft.world.attribute.EnvironmentAttributeSystem;
 import net.minecraft.world.clock.ClockManager;
+import net.minecraft.world.clock.ClockInstance;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
@@ -27,7 +28,6 @@ import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.biome.Biomes;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.entity.BlockEntity;
-import net.minecraft.world.level.block.entity.FuelValues;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.border.WorldBorder;
 import net.minecraft.world.level.chunk.ChunkSource;
@@ -68,8 +68,29 @@ public class TemplateLevel extends Level implements BlockAndTintGetter {
    * Without layers the system holds no per-tick state, so one instance is shared by every template level.
    */
   private static final EnvironmentAttributeSystem ENVIRONMENT_ATTRIBUTES = EnvironmentAttributeSystem.builder().build();
-  /** 26.1: clocks that always read 0 ticks, shared by every template level */
-  private static final ClockManager CLOCK_MANAGER = definition -> 0;
+  /** 26.1: clocks that always read 0 ticks, shared by every template level. 26.3: a clock is a {@link ClockInstance} (was a tick count) */
+  private static final ClockInstance STOPPED_CLOCK = new ClockInstance() {
+    @Override
+    public long totalTicks() {
+      return 0;
+    }
+
+    @Override
+    public float partialTick() {
+      return 0;
+    }
+
+    @Override
+    public float rate() {
+      return 0;
+    }
+
+    @Override
+    public boolean isPaused() {
+      return true;
+    }
+  };
+  private static final ClockManager CLOCK_MANAGER = definition -> STOPPED_CLOCK;
 
   private final Map<MapId, MapItemSavedData> maps = new HashMap<>();
   private final Scoreboard scoreboard = new Scoreboard();
@@ -129,12 +150,6 @@ public class TemplateLevel extends Level implements BlockAndTintGetter {
   public RecipeAccess recipeAccess() {
     // 1.21.4: Level#getRecipeManager became Level#recipeAccess; delegate to the real client level
     return Objects.requireNonNull(Minecraft.getInstance().level).recipeAccess();
-  }
-
-  @Override
-  public FuelValues fuelValues() {
-    // 1.21.4: new abstract Level method; delegate to the real client level
-    return Objects.requireNonNull(Minecraft.getInstance().level).fuelValues();
   }
 
   @Override
@@ -209,11 +224,6 @@ public class TemplateLevel extends Level implements BlockAndTintGetter {
   @Override
   public net.minecraft.world.TickRateManager tickRateManager() {
     return this.tickRateManager;
-  }
-
-  @Override
-  public net.minecraft.world.item.alchemy.PotionBrewing potionBrewing() {
-    return net.minecraft.world.item.alchemy.PotionBrewing.EMPTY;
   }
 
   @Override

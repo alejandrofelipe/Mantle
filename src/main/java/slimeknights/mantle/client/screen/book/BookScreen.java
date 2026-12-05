@@ -20,7 +20,7 @@ import net.minecraft.util.Mth;
 import org.joml.Matrix3x2fStack;
 import org.joml.Vector3f;
 import org.joml.Vector4f;
-import org.lwjgl.glfw.GLFW;
+import com.mojang.blaze3d.platform.InputConstants;
 import slimeknights.mantle.client.book.data.BookData;
 import slimeknights.mantle.client.book.data.PageData;
 import slimeknights.mantle.client.book.data.SectionData;
@@ -33,6 +33,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.function.Consumer;
 
@@ -107,7 +108,7 @@ public class BookScreen extends Screen {
     this.bookPickup = bookPickup;
     // 1.21.11: Screen#minecraft/font are final, Screen(Component) already sets them to Minecraft.getInstance() and its font
 
-    this.advancementCache = new AdvancementCache();
+    this.advancementCache = new AdvancementCache(this.minecraft.player != null ? this.minecraft.player.connection.getAdvancements() : null);
     if (this.minecraft.player != null) {
       this.minecraft.player.connection.getAdvancements().setListener(this.advancementCache);
     }
@@ -434,15 +435,15 @@ public class BookScreen extends Screen {
   @Override
   public boolean keyPressed(KeyEvent event) {
     switch (event.key()) {
-      case GLFW.GLFW_KEY_LEFT, GLFW.GLFW_KEY_A -> {
+      case InputConstants.KEY_LEFT, InputConstants.KEY_A -> {
         previousPage();
         return true;
       }
-      case GLFW.GLFW_KEY_RIGHT, GLFW.GLFW_KEY_D -> {
+      case InputConstants.KEY_RIGHT, InputConstants.KEY_D -> {
         nextPage();
         return true;
       }
-      case GLFW.GLFW_KEY_F3 -> {
+      case InputConstants.KEY_F3 -> {
         debug = !debug;
         return true;
       }
@@ -778,11 +779,19 @@ public class BookScreen extends Screen {
     return builder.toString();
   }
 
+  /**
+   * Advancements known to the client, for pages locked behind one.
+   * 26.3: {@code ClientAdvancements.Listener} only says that something changed ({@link #onAdvancementsUpdated()}), so the cache is rebuilt from
+   * the client's tree and progress then (the per node callbacks are gone).
+   */
   public static class AdvancementCache implements ClientAdvancements.Listener {
-
-    // 1.21.1: advancements are tracked via AdvancementNode/AdvancementHolder keyed by their Identifier id
+    private final @Nullable ClientAdvancements advancements;
     private final HashMap<Identifier, AdvancementProgress> progress = new HashMap<>();
     private final HashMap<Identifier, AdvancementHolder> nameCache = new HashMap<>();
+
+    public AdvancementCache(@Nullable ClientAdvancements advancements) {
+      this.advancements = advancements;
+    }
 
     @Nullable
     public AdvancementProgress getProgress(String id) {
@@ -795,35 +804,23 @@ public class BookScreen extends Screen {
     }
 
     @Override
-    public void onUpdateAdvancementProgress(AdvancementNode advancement, AdvancementProgress advancementProgress) {
-      this.progress.put(advancement.holder().id(), advancementProgress);
+    public void onAdvancementsUpdated() {
+      this.progress.clear();
+      this.nameCache.clear();
+      if (this.advancements == null) {
+        return;
+      }
+      for (AdvancementNode node : this.advancements.tree().nodes()) {
+        this.nameCache.put(node.holder().id(), node.holder());
+      }
+      for (Map.Entry<AdvancementHolder, AdvancementProgress> entry : this.advancements.progress().entrySet()) {
+        this.progress.put(entry.getKey().id(), entry.getValue());
+      }
     }
 
     @Override
     public void onSelectedTabChanged(@Nullable AdvancementHolder advancement) {
       // noop
-    }
-
-    @Override
-    public void onAddAdvancementRoot(AdvancementNode advancement) {
-      this.nameCache.put(advancement.holder().id(), advancement.holder());
-    }
-
-    @Override
-    public void onRemoveAdvancementRoot(AdvancementNode advancement) {
-      this.progress.remove(advancement.holder().id());
-      this.nameCache.remove(advancement.holder().id());
-    }
-
-    @Override
-    public void onAddAdvancementTask(AdvancementNode advancement) {
-      this.nameCache.put(advancement.holder().id(), advancement.holder());
-    }
-
-    @Override
-    public void onRemoveAdvancementTask(AdvancementNode advancement) {
-      this.progress.remove(advancement.holder().id());
-      this.nameCache.remove(advancement.holder().id());
     }
 
     @Override

@@ -107,7 +107,7 @@ public class ExtraHeartRenderHandler {
     boolean highlight = this.healthBlinkTime > tickCount && (this.healthBlinkTime - tickCount) / 3L % 2L == 1L;
 
     long systemTime = Util.getMillis();
-    if (player.invulnerableTime > 0) {
+    if (player.damageCooldownTime > 0) {
       if (health < this.lastHealth) {
         this.lastHealthTime = systemTime;
         this.healthBlinkTime = tickCount + 20;

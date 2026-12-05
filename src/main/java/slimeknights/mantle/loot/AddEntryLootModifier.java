@@ -26,7 +26,7 @@ public class AddEntryLootModifier extends LootModifier {
   public static final MapCodec<AddEntryLootModifier> CODEC = RecordCodecBuilder.mapCodec(inst -> codecStart(inst).and(inst.group(
     ILootModifierCondition.CODEC.listOf().fieldOf("post_conditions").forGetter(m -> m.modifierConditions),
     LootPoolEntries.CODEC.fieldOf("entry").forGetter(m -> m.entry),
-    LootItemFunctions.ROOT_CODEC.listOf().fieldOf("functions").forGetter(m -> m.functions))).apply(inst, AddEntryLootModifier::new));
+    LootItemFunctions.DIRECT_CODEC.listOf().fieldOf("functions").forGetter(m -> m.functions))).apply(inst, AddEntryLootModifier::new));
 
   /** Additional conditions that can consider the previously generated loot */
   private final List<ILootModifierCondition> modifierConditions;

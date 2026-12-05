@@ -20,7 +20,7 @@ import java.util.function.Consumer;
 public class TagPreferenceLootEntry extends UniformContainerBase {
   public static final MapCodec<TagPreferenceLootEntry> CODEC = RecordCodecBuilder.mapCodec(inst -> inst.group(
     Identifier.CODEC.fieldOf("tag").forGetter(entry -> entry.tag.location())
-  ).and(singletonFields(inst)).apply(inst, TagPreferenceLootEntry::new));
+  ).and(uniformFields(inst)).apply(inst, TagPreferenceLootEntry::new));
 
   private final TagKey<Item> tag;
   protected TagPreferenceLootEntry(Identifier tag, int weight, int quality, List<LootItemCondition> conditions, List<LootItemFunction> functions) {

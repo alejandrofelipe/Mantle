@@ -230,7 +230,7 @@ public class SimpleBlockModel extends AbstractUnbakedModel {
 
   /** Composes the model's root transform property into the model state, matching vanilla element baking */
   public static ModelState applyRootTransform(ModelState state, ContextMap additionalProperties) {
-    com.mojang.math.Transformation rootTransform = additionalProperties.getOptional(NeoForgeModelProperties.TRANSFORM);
+    com.mojang.math.Transformation rootTransform = additionalProperties.get(NeoForgeModelProperties.TRANSFORM);
     if (rootTransform != null) {
       return UnbakedElementsHelper.composeRootTransformIntoModelState(state, rootTransform);
     }

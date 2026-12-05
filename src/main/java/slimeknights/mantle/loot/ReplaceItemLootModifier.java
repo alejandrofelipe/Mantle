@@ -26,7 +26,7 @@ public class ReplaceItemLootModifier extends LootModifier {
     inst.group(
       Ingredient.CODEC.fieldOf("original").forGetter(m -> m.original),
       ItemOutput.REQUIRED_STACK_CODEC.fieldOf("replacement").forGetter(m -> m.replacement),
-      LootItemFunctions.ROOT_CODEC.listOf().fieldOf("functions").forGetter(m -> m.functions)
+      LootItemFunctions.DIRECT_CODEC.listOf().fieldOf("functions").forGetter(m -> m.functions)
     )).apply(inst, ReplaceItemLootModifier::new));
 
   /** Ingredient to test for the original item */

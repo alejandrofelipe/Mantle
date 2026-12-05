@@ -33,7 +33,7 @@ public record BlockTagLootCondition(TagKey<Block> tag, Optional<StatePropertiesP
 
   @Override
   public boolean test(LootContext context) {
-    BlockState state = context.getOptionalParameter(LootContextParams.BLOCK_STATE);
+    BlockState state = context.getOptional(LootContextParams.BLOCK_STATE);
     return state != null && state.is(tag) && (properties.isEmpty() || properties.get().matches(state));
   }
 

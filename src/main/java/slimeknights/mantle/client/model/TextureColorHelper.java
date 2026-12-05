@@ -50,7 +50,7 @@ public class TextureColorHelper {
       SpriteContents contents = sprite.contents();
       for (int x = 0; x < contents.width(); x++) {
         for (int y = 0; y < contents.height(); y++) {
-          int argb = sprite.getPixelRGBA(0, x, y);
+          int argb = sprite.getPixelARGB(0, x, y);
           // 1.21.4: integer is in format of 0xAARRGGBB (NativeImage#getPixel), no longer the raw 0xAABBGGRR
           int cr = argb >> 16 & 0xFF;
           int cg = argb >> 8 & 0xFF;

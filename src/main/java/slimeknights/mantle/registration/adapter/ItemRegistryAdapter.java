@@ -1,6 +1,7 @@
 package slimeknights.mantle.registration.adapter;
 
 import com.mojang.datafixers.util.Function3;
+import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceKey;
@@ -12,10 +13,12 @@ import net.minecraft.world.item.DoubleHighBlockItem;
 import net.minecraft.world.item.HangingSignItem;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.Item.Properties;
-import net.minecraft.world.item.SignItem;
+import net.minecraft.world.item.StandingAndWallBlockItem;
 import net.minecraft.world.item.SpawnEggItem;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.material.Fluid;
+import net.minecraft.world.level.storage.loot.providers.number.ints.ContextIntProvider;
+import net.minecraft.world.level.storage.loot.providers.number.ints.ContextIntProviders;
 import net.minecraft.core.Registry;
 import slimeknights.mantle.item.BlockTooltipItem;
 import slimeknights.mantle.item.BurnableBlockItem;
@@ -191,42 +194,43 @@ public class ItemRegistryAdapter extends EnumRegistryAdapter<Item> {
    */
   public void registerDefaultBlockItem(WoodBlockObject object, boolean isBurnable) {
     // many of these are already burnable via tags, but simplier to set them all here
-    BiFunction<? super Block, Integer, ? extends BlockItem> burnableItem;
+    BiFunction<? super Block, ResourceKey<ContextIntProvider>, ? extends BlockItem> burnableItem;
     Function<? super Block, ? extends BlockItem> burnableTallItem;
     Function3<Item.Properties, ? super Block, ? super Block, ? extends BlockItem> burnableSignItem;
     Function3<Item.Properties, ? super Block, ? super Block, ? extends BlockItem> burnableHangingSignItem;
     if (isBurnable) {
-      burnableItem     = (block, burnTime) -> new BurnableBlockItem(block, defaultProps, burnTime);
-      burnableTallItem = (block) -> new BurnableTallBlockItem(block, defaultProps, 200);
-      burnableSignItem = (props, standing, wall) -> new BurnableSignItem(props, standing, wall, 200);
-      burnableHangingSignItem = (props, standing, wall) -> new BurnableHangingSignItem(props, standing, wall, 200);
+      // 26.3: fuel is a component on the properties, so each burnable item gets fresh properties (the shared defaults would keep the fuel)
+      burnableItem     = (block, burnTime) -> new BurnableBlockItem(block, new Item.Properties(), burnTime);
+      burnableTallItem = (block) -> new BurnableTallBlockItem(block, new Item.Properties(), ContextIntProviders.COOKING_TIME_WOOD_ITEMS_LARGE);
+      burnableSignItem = (props, standing, wall) -> new BurnableSignItem(props, standing, wall, ContextIntProviders.COOKING_TIME_WOOD_ITEMS_LARGE);
+      burnableHangingSignItem = (props, standing, wall) -> new BurnableHangingSignItem(props, standing, wall, ContextIntProviders.COOKING_TIME_WOOD_ITEMS_LARGE);
     } else {
       burnableItem = (block, burnTime) -> new BlockItem(block, defaultProps);
       burnableTallItem = (block) -> new DoubleHighBlockItem(block, defaultProps);
-      burnableSignItem = (props, standing, wall) -> new SignItem(standing, wall, props);
+      burnableSignItem = (props, standing, wall) -> new StandingAndWallBlockItem(standing, wall, Direction.DOWN, props);
       burnableHangingSignItem = (props, ceiling, wall) -> new HangingSignItem(ceiling, wall, props);
     }
 
     // planks
-    BlockItem planks = registerBlockItem(burnableItem.apply(object.get(), 300));
-    registerBlockItem(burnableItem.apply(object.getSlab(), 150));
-    registerBlockItem(burnableItem.apply(object.getStairs(), 300));
-    registerBlockItem(burnableItem.apply(object.getFence(), 300));
+    BlockItem planks = registerBlockItem(burnableItem.apply(object.get(), ContextIntProviders.COOKING_TIME_WOOD_BLOCKS));
+    registerBlockItem(burnableItem.apply(object.getSlab(), ContextIntProviders.COOKING_TIME_WOOD_SLABS));
+    registerBlockItem(burnableItem.apply(object.getStairs(), ContextIntProviders.COOKING_TIME_WOOD_BLOCKS));
+    registerBlockItem(burnableItem.apply(object.getFence(), ContextIntProviders.COOKING_TIME_WOOD_BLOCKS));
     // logs and wood
-    registerBlockItem(burnableItem.apply(object.getLog(), 300));
-    registerBlockItem(burnableItem.apply(object.getWood(), 300));
-    registerBlockItem(burnableItem.apply(object.getStrippedLog(), 300));
-    registerBlockItem(burnableItem.apply(object.getStrippedWood(), 300));
+    registerBlockItem(burnableItem.apply(object.getLog(), ContextIntProviders.COOKING_TIME_WOOD_BLOCKS));
+    registerBlockItem(burnableItem.apply(object.getWood(), ContextIntProviders.COOKING_TIME_WOOD_BLOCKS));
+    registerBlockItem(burnableItem.apply(object.getStrippedLog(), ContextIntProviders.COOKING_TIME_WOOD_BLOCKS));
+    registerBlockItem(burnableItem.apply(object.getStrippedWood(), ContextIntProviders.COOKING_TIME_WOOD_BLOCKS));
     // doors
     registerBlockItem(burnableTallItem.apply(object.getDoor()));
-    registerBlockItem(burnableItem.apply(object.getTrapdoor(), 300));
-    registerBlockItem(burnableItem.apply(object.getFenceGate(), 300));
+    registerBlockItem(burnableItem.apply(object.getTrapdoor(), ContextIntProviders.COOKING_TIME_WOOD_BLOCKS));
+    registerBlockItem(burnableItem.apply(object.getFenceGate(), ContextIntProviders.COOKING_TIME_WOOD_BLOCKS));
     // redstone
-    registerBlockItem(burnableItem.apply(object.getPressurePlate(), 300));
-    registerBlockItem(burnableItem.apply(object.getButton(), 100));
+    registerBlockItem(burnableItem.apply(object.getPressurePlate(), ContextIntProviders.COOKING_TIME_WOOD_BLOCKS));
+    registerBlockItem(burnableItem.apply(object.getButton(), ContextIntProviders.COOKING_TIME_WOOD_ITEMS_EXTRA_SMALL));
     // sign
-    registerBlockItem(burnableSignItem.apply(new Item.Properties().stacksTo(16), object.getSign(), object.getWallSign()));
-    registerBlockItem(burnableHangingSignItem.apply(new Item.Properties().stacksTo(16), object.getHangingSign(), object.getWallHangingSign()));
+    registerBlockItem(burnableSignItem.apply(new Item.Properties().stacksTo(16).signText(), object.getSign(), object.getWallSign()));
+    registerBlockItem(burnableHangingSignItem.apply(new Item.Properties().stacksTo(16).signText(), object.getHangingSign(), object.getWallHangingSign()));
   }
 
   /**

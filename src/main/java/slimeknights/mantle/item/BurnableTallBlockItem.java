@@ -1,22 +1,19 @@
 package slimeknights.mantle.item;
 
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.item.DoubleHighBlockItem;
-import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.crafting.RecipeType;
 import net.minecraft.world.level.block.Block;
-import net.minecraft.world.level.block.entity.FuelValues;
+import net.minecraft.world.level.storage.loot.providers.number.ints.ContextIntProvider;
 
-import org.jspecify.annotations.Nullable;
-
+/** Tall block item that burns in a furnace. 26.3: the {@code minecraft:cooking_fuel} component, see {@link BurnableBlockItem} */
 public class BurnableTallBlockItem extends DoubleHighBlockItem {
-  private final int burnTime;
-  public BurnableTallBlockItem(Block blockIn, Properties builder, int burnTime) {
-    super(blockIn, builder);
-    this.burnTime = burnTime;
+  public BurnableTallBlockItem(Block blockIn, Properties builder, ResourceKey<ContextIntProvider> burnTime) {
+    super(blockIn, builder.cookingFuel(burnTime));
   }
 
-  @Override
-  public int getBurnTime(ItemStack itemStack, @Nullable RecipeType<?> recipeType, FuelValues fuelValues) {
-    return burnTime;
+  /** @deprecated a constant burn time is no longer halved in blast furnaces and smokers, use {@link #BurnableTallBlockItem(Block, Properties, ResourceKey)} */
+  @Deprecated
+  public BurnableTallBlockItem(Block blockIn, Properties builder, int burnTime) {
+    super(blockIn, BurnableBlockItem.constantFuel(builder, burnTime));
   }
 }

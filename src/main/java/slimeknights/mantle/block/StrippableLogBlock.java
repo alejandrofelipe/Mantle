@@ -1,16 +1,16 @@
 package slimeknights.mantle.block;
 
-import net.minecraft.world.item.context.UseOnContext;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.RotatedPillarBlock;
-import net.minecraft.world.level.block.state.BlockState;
-import net.neoforged.neoforge.common.ItemAbilities;
-import net.neoforged.neoforge.common.ItemAbility;
 
-import org.jspecify.annotations.Nullable;
 import java.util.function.Supplier;
 
-/** Log block that can be stripped */
+/**
+ * Log block that can be stripped.
+ * 26.3: axes strip through the {@code minecraft:axe} block transformer, which NeoForge extends from the {@code neoforge:transformables} block
+ * data map; {@code ItemAbilities.AXE_STRIP} and the axe call to {@code getToolModifiedState} are gone. The block can no longer strip itself:
+ * the mod's datagen writes {@code Transformable.stripping(log, getStripped())} for each log and wood.
+ */
 public class StrippableLogBlock extends RotatedPillarBlock {
   private final Supplier<? extends Block> stripped;
   public StrippableLogBlock(Supplier<? extends Block> stripped, Properties properties) {
@@ -18,12 +18,8 @@ public class StrippableLogBlock extends RotatedPillarBlock {
     this.stripped = stripped;
   }
 
-  @Nullable
-  @Override
-  public BlockState getToolModifiedState(BlockState state, UseOnContext context, ItemAbility itemAbility, boolean simulate) {
-    if (itemAbility == ItemAbilities.AXE_STRIP) {
-      return stripped.get().defaultBlockState().setValue(AXIS, state.getValue(AXIS));
-    }
-    return null;
+  /** Block this log turns into when stripped, for the {@code neoforge:transformables} data map */
+  public Block getStripped() {
+    return stripped.get();
   }
 }

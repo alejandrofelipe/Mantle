@@ -1,5 +1,6 @@
 package slimeknights.mantle.registration.deferred;
 
+import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceKey;
@@ -8,7 +9,7 @@ import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.DoubleHighBlockItem;
 import net.minecraft.world.item.HangingSignItem;
 import net.minecraft.world.item.Item;
-import net.minecraft.world.item.SignItem;
+import net.minecraft.world.item.StandingAndWallBlockItem;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.ButtonBlock;
@@ -30,6 +31,8 @@ import net.minecraft.world.level.block.state.properties.BlockSetType;
 import net.minecraft.world.level.block.state.properties.NoteBlockInstrument;
 import net.minecraft.world.level.block.state.properties.WoodType;
 import net.minecraft.world.level.material.PushReaction;
+import net.minecraft.world.level.storage.loot.providers.number.ints.ContextIntProvider;
+import net.minecraft.world.level.storage.loot.providers.number.ints.ContextIntProviders;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.registries.DeferredHolder;
 import slimeknights.mantle.block.MantleCeilingHangingSignBlock;
@@ -65,7 +68,7 @@ import java.util.function.Supplier;
  */
 @SuppressWarnings({"WeakerAccess", "unused"})
 public class BlockDeferredRegister extends DeferredRegisterWrapper<Block> {
-  private static final BlockBehaviour.Properties POTTED_PROPS = BlockBehaviour.Properties.of().instabreak().noOcclusion().pushReaction(PushReaction.DESTROY);
+  private static final BlockBehaviour.Properties POTTED_PROPS = BlockBehaviour.Properties.of().instabreak().noOcclusion().pushReaction(PushReaction.POPPED);
 
   protected final SynchronizedDeferredRegister<Item> itemRegister;
   public BlockDeferredRegister(String modID) {
@@ -301,29 +304,30 @@ public class BlockDeferredRegister extends DeferredRegisterWrapper<Block> {
     Item.Properties itemProps = new Item.Properties();
 
     // many of these are already burnable via tags, but simplier to set them all here
-    Function<Integer, Function<? super Block, ? extends BlockItem>> burnableItem;
+    Function<ResourceKey<ContextIntProvider>, Function<? super Block, ? extends BlockItem>> burnableItem;
     Function<? super Block, ? extends BlockItem> burnableTallItem;
     BiFunction<? super Block, ? super Block, ? extends BlockItem> burnableSignItem;
     BiFunction<? super Block, ? super Block, ? extends BlockItem> burnableHangingSignItem;
-    Item.Properties signProps = new Item.Properties().stacksTo(16);
-    // itemProps and signProps are shared across all block items below; each lambda sets its own id (matching the block it is registered under) immediately before constructing
+    Item.Properties signProps = new Item.Properties().stacksTo(16).signText();
+    // itemProps and signProps are shared across all block items below; each lambda sets its own id (matching the block it is registered under) and, when flammable, its own cooking fuel immediately before constructing
     if (flammable) {
       burnableItem     = burnTime -> block -> new BurnableBlockItem(block, itemProps.setId(blockItemKey(block)), burnTime);
-      burnableTallItem = block -> new BurnableTallBlockItem(block, itemProps.setId(blockItemKey(block)), 200);
-      burnableSignItem = (standing, wall) -> new BurnableSignItem(signProps.setId(blockItemKey(standing)), standing, wall, 200);
-      burnableHangingSignItem = (standing, wall) -> new BurnableHangingSignItem(signProps.setId(blockItemKey(standing)), standing, wall, 200);
+      burnableTallItem = block -> new BurnableTallBlockItem(block, itemProps.setId(blockItemKey(block)), ContextIntProviders.COOKING_TIME_WOOD_ITEMS_LARGE);
+      burnableSignItem = (standing, wall) -> new BurnableSignItem(signProps.setId(blockItemKey(standing)), standing, wall, ContextIntProviders.COOKING_TIME_WOOD_ITEMS_LARGE);
+      // 200 as before, although vanilla hanging signs burn 800 (COOKING_TIME_HANGING_SIGNS)
+      burnableHangingSignItem = (standing, wall) -> new BurnableHangingSignItem(signProps.setId(blockItemKey(standing)), standing, wall, ContextIntProviders.COOKING_TIME_WOOD_ITEMS_LARGE);
     } else {
       Function<? super Block, ? extends BlockItem> defaultItemBlock = block -> new BlockItem(block, itemProps.setId(blockItemKey(block)));
       burnableItem = burnTime -> defaultItemBlock;
       burnableTallItem = block -> new DoubleHighBlockItem(block, itemProps.setId(blockItemKey(block)));
-      burnableSignItem = (standing, wall) -> new SignItem(standing, wall, signProps.setId(blockItemKey(standing)));
+      burnableSignItem = (standing, wall) -> new StandingAndWallBlockItem(standing, wall, Direction.DOWN, signProps.setId(blockItemKey(standing)));
       burnableHangingSignItem = (standing, wall) -> new HangingSignItem(standing, wall, signProps.setId(blockItemKey(standing)));
     }
 
     // planks
-    Function<? super Block, ? extends BlockItem> burnable300 = burnableItem.apply(300);
+    Function<? super Block, ? extends BlockItem> burnable300 = burnableItem.apply(ContextIntProviders.COOKING_TIME_WOOD_BLOCKS);
     BlockBehaviour.Properties planksProps = behaviorCreator.apply(WoodBlockObject.WoodVariant.PLANKS).instrument(NoteBlockInstrument.BASS).strength(2.0f, 3.0f);
-    BuildingBlockObject planks = registerBuilding(name + "_planks", planksProps, block -> burnableItem.apply(block instanceof SlabBlock ? 150 : 300).apply(block));
+    BuildingBlockObject planks = registerBuilding(name + "_planks", planksProps, block -> burnableItem.apply(block instanceof SlabBlock ? ContextIntProviders.COOKING_TIME_WOOD_SLABS : ContextIntProviders.COOKING_TIME_WOOD_BLOCKS).apply(block));
     ItemObject<FenceBlock> fence = register(name + "_fence", () -> new FenceBlock(Properties.ofFullCopy(planks.get()).forceSolidOn().setId(blockKey(name + "_fence"))), burnable300);
     // logs and wood
     ItemObject<RotatedPillarBlock> strippedLog = register("stripped_" + name + "_log", () -> new RotatedPillarBlock(behaviorCreator.apply(WoodBlockObject.WoodVariant.PLANKS).instrument(NoteBlockInstrument.BASS).strength(2.0f).setId(blockKey("stripped_" + name + "_log"))), burnable300);
@@ -332,13 +336,13 @@ public class BlockDeferredRegister extends DeferredRegisterWrapper<Block> {
     ItemObject<RotatedPillarBlock> wood = register(name + "_wood", () -> new StrippableLogBlock(strippedWood, behaviorCreator.apply(WoodBlockObject.WoodVariant.WOOD).instrument(NoteBlockInstrument.BASS).strength(2.0f).setId(blockKey(name + "_wood"))), burnable300);
 
     // doors
-    ItemObject<DoorBlock> door = register(name + "_door", () -> new DoorBlock(setType, behaviorCreator.apply(WoodBlockObject.WoodVariant.PLANKS).instrument(NoteBlockInstrument.BASS).strength(3.0F).noOcclusion().pushReaction(PushReaction.DESTROY).setId(blockKey(name + "_door"))), burnableTallItem);
+    ItemObject<DoorBlock> door = register(name + "_door", () -> new DoorBlock(setType, behaviorCreator.apply(WoodBlockObject.WoodVariant.PLANKS).instrument(NoteBlockInstrument.BASS).strength(3.0F).noOcclusion().pushReaction(PushReaction.POPPED).setId(blockKey(name + "_door"))), burnableTallItem);
     ItemObject<TrapDoorBlock> trapdoor = register(name + "_trapdoor", () -> new TrapDoorBlock(setType, behaviorCreator.apply(WoodBlockObject.WoodVariant.PLANKS).instrument(NoteBlockInstrument.BASS).strength(3.0F).noOcclusion().isValidSpawn(Blocks::never).setId(blockKey(name + "_trapdoor"))), burnable300);
     ItemObject<FenceGateBlock> fenceGate = register(name + "_fence_gate", () -> new FenceGateBlock(woodType, BlockBehaviour.Properties.ofFullCopy(fence.get()).setId(blockKey(name + "_fence_gate"))), burnable300);
     // redstone
-    BlockBehaviour.Properties redstoneProps = behaviorCreator.apply(WoodBlockObject.WoodVariant.PLANKS).forceSolidOn().instrument(NoteBlockInstrument.BASS).noCollision().pushReaction(PushReaction.DESTROY).strength(0.5F);
+    BlockBehaviour.Properties redstoneProps = behaviorCreator.apply(WoodBlockObject.WoodVariant.PLANKS).forceSolidOn().instrument(NoteBlockInstrument.BASS).noCollision().pushReaction(PushReaction.POPPED).strength(0.5F);
     ItemObject<PressurePlateBlock> pressurePlate = register(name + "_pressure_plate", () -> new PressurePlateBlock(setType, redstoneProps.setId(blockKey(name + "_pressure_plate"))), burnable300);
-    ItemObject<ButtonBlock> button = register(name + "_button", () -> new ButtonBlock(setType, 30, redstoneProps.setId(blockKey(name + "_button"))), burnableItem.apply(100));
+    ItemObject<ButtonBlock> button = register(name + "_button", () -> new ButtonBlock(setType, 30, redstoneProps.setId(blockKey(name + "_button"))), burnableItem.apply(ContextIntProviders.COOKING_TIME_WOOD_ITEMS_EXTRA_SMALL));
     // signs
     DeferredHolder<Block, StandingSignBlock> standingSign = registerNoItem(name + "_sign", () -> new MantleStandingSignBlock(behaviorCreator.apply(WoodBlockObject.WoodVariant.PLANKS).instrument(NoteBlockInstrument.BASS).forceSolidOn().noCollision().strength(1.0F).setId(blockKey(name + "_sign")), woodType));
     DeferredHolder<Block, WallSignBlock> wallSign = registerNoItem(name + "_wall_sign", () -> new MantleWallSignBlock(behaviorCreator.apply(WoodBlockObject.WoodVariant.PLANKS).instrument(NoteBlockInstrument.BASS).forceSolidOn().noCollision().strength(1.0F).overrideLootTable(standingSign.get().getLootTable()).setId(blockKey(name + "_wall_sign")), woodType));

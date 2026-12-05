@@ -1,22 +1,33 @@
 package slimeknights.mantle.item;
 
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.item.BlockItem;
-import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.crafting.RecipeType;
+import net.minecraft.world.item.component.CookingFuel;
 import net.minecraft.world.level.block.Block;
-import net.minecraft.world.level.block.entity.FuelValues;
+import net.minecraft.world.level.storage.loot.providers.number.floats.ContextFloatProviders;
+import net.minecraft.world.level.storage.loot.providers.number.floats.ResolvableFloat;
+import net.minecraft.world.level.storage.loot.providers.number.ints.ContextIntProvider;
+import net.minecraft.world.level.storage.loot.providers.number.ints.ResolvableInt;
 
-import org.jspecify.annotations.Nullable;
-
+/**
+ * Block item that burns in a furnace.
+ * 26.3: fuel is the {@code minecraft:cooking_fuel} component set on the properties (the {@code getBurnTime} override is gone). A burn time key
+ * such as {@code ContextIntProviders.COOKING_TIME_WOOD_BLOCKS} also halves the time in blast furnaces and smokers, as before; a constant does not.
+ */
 public class BurnableBlockItem extends BlockItem {
-  private final int burnTime;
-  public BurnableBlockItem(Block blockIn, Properties builder, int burnTime) {
-    super(blockIn, builder);
-    this.burnTime = burnTime;
+  public BurnableBlockItem(Block blockIn, Properties builder, ResourceKey<ContextIntProvider> burnTime) {
+    super(blockIn, builder.cookingFuel(burnTime));
   }
 
-  @Override
-  public int getBurnTime(ItemStack stack, @Nullable RecipeType<?> recipeType, FuelValues fuelValues) {
-    return burnTime;
+  /** @deprecated a constant burn time is no longer halved in blast furnaces and smokers, use {@link #BurnableBlockItem(Block, Properties, ResourceKey)} */
+  @Deprecated
+  public BurnableBlockItem(Block blockIn, Properties builder, int burnTime) {
+    super(blockIn, constantFuel(builder, burnTime));
+  }
+
+  /** Sets a constant burn time, which unlike the vanilla burn time keys is the same in every furnace */
+  public static Properties constantFuel(Properties properties, int burnTime) {
+    return properties.component(DataComponents.COOKING_FUEL, new CookingFuel(new ResolvableInt.Constant(burnTime), ResolvableFloat.fromKey(ContextFloatProviders.COOKING_DEFAULT_SPEED_MULTIPLIER)));
   }
 }

@@ -2,6 +2,7 @@ package slimeknights.mantle.loot.function;
 
 import com.mojang.serialization.MapCodec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
+import net.minecraft.core.Holder;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.storage.loot.LootContext;
 import net.minecraft.world.level.storage.loot.functions.LootItemConditionalFunction;
@@ -13,7 +14,7 @@ import net.neoforged.neoforge.transfer.item.ItemStacksResourceHandler;
 import net.neoforged.neoforge.transfer.transaction.Transaction;
 import slimeknights.mantle.transfer.TransferHelper;
 
-import java.util.List;
+import java.util.Optional;
 
 /**
  * Loot function to set the fluid on a dropped item
@@ -26,8 +27,8 @@ public class SetFluidLootFunction extends LootItemConditionalFunction {
 
   /** Fluid to add to the item. 26.1: a template, as loot tables decode before fluid components are bound */
   private final FluidStackTemplate fluid;
-  protected SetFluidLootFunction(List<LootItemCondition> conditionsIn, FluidStackTemplate fluid) {
-    super(conditionsIn);
+  protected SetFluidLootFunction(Optional<Holder<LootItemCondition>> condition, FluidStackTemplate fluid) {
+    super(condition);
     this.fluid = fluid;
   }
 

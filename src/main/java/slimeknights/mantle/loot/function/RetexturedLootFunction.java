@@ -2,6 +2,7 @@ package slimeknights.mantle.loot.function;
 
 import com.mojang.serialization.MapCodec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
+import net.minecraft.core.Holder;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.util.context.ContextKey;
@@ -13,7 +14,7 @@ import slimeknights.mantle.Mantle;
 import slimeknights.mantle.block.entity.IRetexturedBlockEntity;
 import slimeknights.mantle.util.RetexturedHelper;
 
-import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 
 /**
@@ -25,16 +26,16 @@ public class RetexturedLootFunction extends LootItemConditionalFunction {
     inst -> commonFields(inst).apply(inst, RetexturedLootFunction::new));
 
   /**
-   * Creates a new instance from the given conditions
-   * @param conditions Conditions list
+   * Creates a new instance from the given condition
+   * @param condition  Condition, 26.3: one optional holder (was a list)
    */
-  public RetexturedLootFunction(List<LootItemCondition> conditions) {
-    super(conditions);
+  public RetexturedLootFunction(Optional<Holder<LootItemCondition>> condition) {
+    super(condition);
   }
 
   /** Creates a new instance with no conditions */
   public RetexturedLootFunction() {
-    super(List.of());
+    super(Optional.empty());
   }
 
   @Override

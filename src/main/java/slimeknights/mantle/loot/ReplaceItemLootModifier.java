@@ -5,9 +5,11 @@ import com.mojang.serialization.codecs.RecordCodecBuilder;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
+import net.minecraft.core.Holder;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraft.world.level.storage.loot.LootContext;
+import net.minecraft.world.level.storage.loot.functions.FunctionUserBuilder;
 import net.minecraft.world.level.storage.loot.functions.LootItemFunction;
 import net.minecraft.world.level.storage.loot.functions.LootItemFunctions;
 import net.minecraft.world.level.storage.loot.predicates.LootItemCondition;
@@ -18,7 +20,7 @@ import slimeknights.mantle.recipe.helper.ItemOutput;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.ListIterator;
-import java.util.function.BiFunction;
+import java.util.Optional;
 
 /** Loot modifier to replace an item with another */
 public class ReplaceItemLootModifier extends LootModifier {
@@ -26,24 +28,21 @@ public class ReplaceItemLootModifier extends LootModifier {
     inst.group(
       Ingredient.CODEC.fieldOf("original").forGetter(m -> m.original),
       ItemOutput.REQUIRED_STACK_CODEC.fieldOf("replacement").forGetter(m -> m.replacement),
-      LootItemFunctions.DIRECT_CODEC.listOf().fieldOf("functions").forGetter(m -> m.functions)
+      LootItemFunctions.CODEC.optionalFieldOf("modifier").forGetter(m -> m.modifier)
     )).apply(inst, ReplaceItemLootModifier::new));
 
   /** Ingredient to test for the original item */
   private final Ingredient original;
   /** Item for the replacement */
   private final ItemOutput replacement;
-  /** Functions to apply to the replacement */
-  private final List<LootItemFunction> functions;
-  /** Functions merged into a single function for ease of use */
-  private final BiFunction<ItemStack, LootContext, ItemStack> combinedFunctions;
+  /** Function to apply to the replacement. 26.3: one optional {@code modifier} as in vanilla (was a {@code functions} list); several become a {@code sequence}. */
+  private final Optional<Holder<LootItemFunction>> modifier;
 
-  protected ReplaceItemLootModifier(LootItemCondition[] conditionsIn, int priority, Ingredient original, ItemOutput replacement, List<LootItemFunction> functions) {
-    super(conditionsIn, priority);
+  protected ReplaceItemLootModifier(Optional<Holder<LootItemCondition>> condition, int priority, Ingredient original, ItemOutput replacement, Optional<Holder<LootItemFunction>> modifier) {
+    super(condition, priority);
     this.original = original;
     this.replacement = replacement;
-    this.functions = functions;
-    this.combinedFunctions = LootItemFunctions.compose(functions);
+    this.modifier = modifier;
   }
 
   /** Creates a builder to create a loot modifier */
@@ -58,7 +57,8 @@ public class ReplaceItemLootModifier extends LootModifier {
       ItemStack stack = iterator.next();
       if (original.test(stack)) {
         ItemStack replacement = this.replacement.get();
-        iterator.set(combinedFunctions.apply(replacement.copyWithCount(replacement.getCount() * stack.getCount()), context));
+        ItemStack scaled = replacement.copyWithCount(replacement.getCount() * stack.getCount());
+        iterator.set(modifier.isPresent() ? modifier.get().value().apply(scaled, context) : scaled);
       }
     }
     return generatedLoot;
@@ -74,19 +74,19 @@ public class ReplaceItemLootModifier extends LootModifier {
   public static class Builder extends AbstractLootModifierBuilder<Builder> {
     private final Ingredient input;
     private final ItemOutput replacement;
-    private final List<LootItemFunction> functions = new ArrayList<>();
+    private final List<Holder<LootItemFunction>> functions = new ArrayList<>();
 
     /**
      * Adds a loot function to the builder
      */
     public Builder addFunction(LootItemFunction function) {
-      functions.add(function);
+      functions.add(Holder.direct(function));
       return this;
     }
 
     /** Builds the final modifier */
     public ReplaceItemLootModifier build() {
-      return new ReplaceItemLootModifier(getConditions(), getPriority(), input, replacement, List.copyOf(functions));
+      return new ReplaceItemLootModifier(getCondition(), getPriority(), input, replacement, FunctionUserBuilder.buildFunction(List.copyOf(functions)));
     }
   }
 }

@@ -80,6 +80,25 @@ runs {
         modSource project.sourceSets.main
     }
     client { }
+    // Mantle's own uitest self-checks without a downstream mod (gradlew runClientUiTest -PuitestTags=suite): the suite registers them
+    // itself (UiTestSuite). Same setup as Tinkers' clientUiTest run; the world comes from -PuitestWorld (a zip holding a UITest folder),
+    // by default Tinkers' committed uitest world next to this checkout. See prepareUiTestWorld below.
+    clientUiTest {
+        runType 'client'
+        systemProperty 'mantle.uitest', 'true'
+        if (project.hasProperty('uitestOnly')) {
+            systemProperty 'mantle.uitest.only', project.property('uitestOnly')
+        }
+        if (project.hasProperty('uitestTags')) {
+            systemProperty 'mantle.uitest.tags', project.property('uitestTags')
+        }
+        arguments.addAll '--quickPlaySingleplayer', 'UITest', '--width', '1280', '--height', '720'
+        def uitestBackend = project.findProperty('uitestBackend')?.toString()?.trim()
+        if (uitestBackend) {
+            arguments.addAll '--graphicsBackend', uitestBackend
+            systemProperty 'mantle.uitest.backend', uitestBackend
+        }
+    }
     server {
         argument '--nogui'
     }
@@ -98,6 +117,61 @@ runs {
         arguments.addAll '--mod', 'mantle', '--all',
             '--output', file('src/generated/resources/').getAbsolutePath(),
             '--existing', file('src/main/resources/').getAbsolutePath()
+    }
+}
+
+// extracts the uitest world into the clientUiTest run dir, wiping the previous copy (pristine state per run)
+def uiTestWorldZip = file(project.findProperty('uitestWorld') ?: '../tinkers/src/uitest/uitest-world.zip')
+tasks.register('prepareUiTestWorld', Copy) {
+    from zipTree(uiTestWorldZip)
+    into file('run/clientUiTest/saves')
+    doFirst {
+        if (!uiTestWorldZip.isFile()) {
+            throw new GradleException("uitest: no world zip at ${uiTestWorldZip}; pass -PuitestWorld=<zip holding a UITest folder>")
+        }
+        delete file('run/clientUiTest/saves/UITest')
+    }
+}
+// the client always exits 0 (UiTestSuite stops it after writing the results), so the task reads uitest-results.json itself, as Tinkers'
+def uiTestResultsFile = file('run/clientUiTest/uitest-results.json')
+tasks.matching { it.name == 'runClientUiTest' }.configureEach {
+    dependsOn 'prepareUiTestWorld'
+    def startedAt = 0L
+    doFirst {
+        startedAt = System.currentTimeMillis()
+        delete uiTestResultsFile
+        // fresh-instance onboarding screen each run (UiTestSuite skips it); no pause on lost focus (the window never takes the focus)
+        def uiTestOptions = file('run/clientUiTest/options.txt')
+        if (uiTestOptions.isFile()) {
+            uiTestOptions.text = uiTestOptions.text
+                .replaceAll(/(?m)^onboardAccessibility:false$/, 'onboardAccessibility:true')
+                .replaceAll(/(?m)^pauseOnLostFocus:true$/, 'pauseOnLostFocus:false')
+        }
+        // no FML early loading window: it is shown focused before mod code runs (UiTestWindow)
+        def fmlConfig = file('run/clientUiTest/config/fml.toml')
+        if (fmlConfig.isFile()) {
+            fmlConfig.text = fmlConfig.text.replaceAll(/(?m)^earlyWindowControl = (true|false)$/, 'earlyWindowControl = false')
+        } else {
+            fmlConfig.parentFile.mkdirs()
+            fmlConfig.text = 'earlyWindowControl = false\n'
+        }
+    }
+    doLast {
+        if (!uiTestResultsFile.isFile() || uiTestResultsFile.lastModified() < startedAt) {
+            throw new GradleException("uitest: ${uiTestResultsFile} was not written by this run; the suite did not finish (see run/clientUiTest/logs/latest.log)")
+        }
+        Map<String, Object> results = new groovy.json.JsonSlurper().parse(uiTestResultsFile, 'UTF-8') as Map<String, Object>
+        Map<String, Object> warned = results.findAll { id, result -> result instanceof String && result.startsWith('warn:') }
+        warned.each { id, result -> logger.warn("uitest: ${id}: ${result}") }
+        Map<String, Object> failed = results.findAll { id, result -> result != 'ok' && !warned.containsKey(id) }
+        if (!results.containsKey('mantle:suite_setup')) {
+            failed['mantle:suite_setup'] = 'missing'
+        }
+        if (!failed.isEmpty()) {
+            throw new GradleException("uitest: ${failed.size()} of ${results.size()} result(s) not ok (${uiTestResultsFile}):\n"
+                + failed.collect { id, result -> "  ${id}: ${result}" }.join('\n'))
+        }
+        logger.lifecycle("uitest: all ${results.size() - warned.size()} result(s) ok" + (warned.isEmpty() ? "" : ", ${warned.size()} warning(s)"))
     }
 }
 

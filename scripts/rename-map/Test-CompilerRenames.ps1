@@ -116,6 +116,8 @@ try {
     'moved net.minecraft.fix.Minecraft screen gui.screen()'
     'moved net.minecraft.fix.Minecraft setScreen gui.setScreen'
     'moved net.minecraft.fix.Minecraft getMainRenderTarget gameRenderer.mainRenderTarget'
+    'call net.minecraft.fix.PoseStack mulPose org.joml.fix.Quaternionfc rotate'
+    'call net.minecraft.fix.Single only org.joml.fix.Quaternionfc turn'
   )
   $script:members = Join-Path $tmp 'members.tsv'
   $null = & pwsh -NoProfile -File (Join-Path $PSScriptRoot 'Find-ApiRenames.ps1') -OldJar $oldJar -NewJar $script:newJar -Out (Join-Path $tmp 'diff') -Overrides $ov -MembersOut $script:members
@@ -233,6 +235,75 @@ public class UsesMc {
   Invoke-Javac2 (Join-Path $tmp 'm3') $m3
   $left3 = @(Get-Content $m3 | Select-String ': error: ' | ForEach-Object { $_.Line.Trim() })
   Assert-Case 'moved: recompile leaves only the assignment, the method reference and the unrelated receiver' ($left3.Count -eq 3 -and ($left3 -join "`n") -match 'UsesMc\.java:19:' -and ($left3 -join "`n") -match 'UsesMc\.java:20:' -and ($left3 -join "`n") -match 'UsesMc\.java:21:') ($left3 -join "`n")
+
+  # --- 'call' lines: a rename shadowed by surviving overloads (PoseStack#mulPose(Quaternionfc) -> rotate) ---
+  $cDir = Join-Path $tmp 'client3/src/main/java/client3'
+  New-Item -ItemType Directory -Force $cDir | Out-Null
+  $cFile = Join-Path $cDir 'UsesPose.java'
+  [System.IO.File]::WriteAllText($cFile, (@'
+package client3;
+
+import net.minecraft.fix.PoseStack;
+import net.minecraft.fix.Single;
+import org.joml.fix.Matrix4fc;
+import org.joml.fix.Quaternionf;
+import org.joml.fix.Quaternionfc;
+import org.joml.fix.Vector3f;
+
+public class UsesPose {
+	static class MyStack extends PoseStack {}
+
+	void run(PoseStack ps, MyStack my, Quaternionf q, Quaternionfc qc, Vector3f v, Matrix4fc m, Single s) {
+		ps.mulPose(q);
+		ps.mulPose(qc);
+		my.mulPose(q);
+		ps.mulPose(v);
+		ps.mulPose(m);
+		ps.mulPose(q); ps.mulPose(m);
+		s.only(q);
+		ps
+			.mulPose(q);
+		String str = "ps.mulPose(q) stays in this string";
+		new net.minecraft.fix.Gizmo().mulPose(q);
+	}
+}
+'@).Replace("`r`n", "`n").Replace("`n", "`r`n"))
+  function Invoke-Javac3([string] $out, [string] $log, [switch] $Verbose) {
+    New-Item -ItemType Directory -Force $out | Out-Null
+    $extra = @(if ($Verbose) { '-Xdiags:verbose' })
+    & (Join-Path $env:JAVA_HOME 'bin/javac') -d $out -cp $script:newJar '-XDshould-stop.ifError=FLOW' -Xmaxerrs 1000 @extra $cFile *> $log
+  }
+  function Invoke-Applier3([string] $log, [switch] $Apply) {
+    $a = @('-NoProfile', '-File', (Join-Path $PSScriptRoot 'Invoke-CompilerRenames.ps1'), '-Log', $log, '-Members', $script:members, '-Jar', $script:newJar, '-Root', (Join-Path $tmp 'client3'))
+    if ($Apply) { $a += '-Apply' }
+    $o = & pwsh @a 2>&1 | Out-String
+    [pscustomobject]@{ Exit = $LASTEXITCODE; Out = $o }
+  }
+  Assert-Case 'call: call rows copied into the member table' ((Get-Content -Raw $script:members) -match "(?m)^call`tnet/minecraft/fix/PoseStack`tnet/minecraft/fix/PoseStack`tmulPose`trotate`torg\.joml\.fix\.Quaternionfc`t") (Get-Content -Raw $script:members)
+  $k1 = Join-Path $tmp 'k1.log'
+  Invoke-Javac3 (Join-Path $tmp 'k1') $k1
+  Assert-Case 'call: javac reports the shadowed rename as "no suitable method" (not cannot find symbol)' ((Get-Content -Raw $k1) -match 'UsesPose\.java:14: error: no suitable method found for mulPose\(Quaternionf\)' -and (Get-Content -Raw $k1) -match 'method PoseStack\.mulPose\(Matrix4fc\) is not applicable') (Get-Content -Raw $k1)
+  $c1 = Invoke-Applier3 $k1 -Apply
+  Assert-Case 'call: argument subtype (Quaternionf for a Quaternionfc line) rewritten' ($c1.Out -match 'UsesPose\.java:14  mulPose -> rotate  \[a:call-rule PoseStack\]') $c1.Out
+  Assert-Case 'call: exact argument type rewritten' ($c1.Out -match 'UsesPose\.java:15  mulPose -> rotate  \[a:call-rule PoseStack\]') $c1.Out
+  Assert-Case 'call: subclass receiver (javac lists the supertype''s candidates) rewritten' ($c1.Out -match 'UsesPose\.java:16  mulPose -> rotate  \[a:call-rule PoseStack\]') $c1.Out
+  Assert-Case 'call: other argument type untouched and listed' ($c1.Out -notmatch 'UsesPose\.java:17  mulPose' -and $c1.Out -match 'UsesPose\.java:17  PoseStack#mulPose\(Vector3f\)  CALL rule not applied: it covers \(org\.joml\.fix\.Quaternionfc\)') $c1.Out
+  Assert-Case 'call: two calls on one line, only the rejected one (caret) rewritten; chained call on its own line' ($c1.Out -match 'UsesPose\.java:19  mulPose -> rotate' -and $c1.Out -match 'UsesPose\.java:22  mulPose -> rotate') $c1.Out
+  Assert-Case 'call: same method name on an unrelated owner (Gizmo#mulPose) untouched' ($c1.Out -notmatch 'UsesPose\.java:24  ') $c1.Out
+  Assert-Case 'call: single-candidate compact form (incompatible types) not handled without -Xdiags:verbose' ($c1.Out -notmatch 'UsesPose\.java:20  ') $c1.Out
+  Assert-Case 'call: summary counts the call edits' ($c1.Out -match 'edits=5 files=1 .* calls=5' -and $c1.Out -match ' call=6 ') ($c1.Out -split "`n" | Select-String 'errors=|call=' | Out-String)
+  $t3 = [System.IO.File]::ReadAllText($cFile)
+  Assert-Case 'call: rewritten text (string untouched, surviving overload kept, CRLF kept)' ($t3.Contains("`t`tps.rotate(q);`r`n") -and $t3.Contains('ps.rotate(qc);') -and $t3.Contains('my.rotate(q);') -and $t3.Contains('ps.mulPose(v);') -and $t3.Contains("`t`tps.mulPose(m);`r`n") -and $t3.Contains('ps.rotate(q); ps.mulPose(m);') -and $t3.Contains("`t`t`t.rotate(q);") -and $t3.Contains('"ps.mulPose(q) stays in this string"')) $t3
+  $c1s = Invoke-Applier3 $k1 -Apply
+  Assert-Case 'call: re-applying a stale log changes nothing (line 19 keeps mulPose(m))' ($c1s.Out -match 'edits=0 ' -and [System.IO.File]::ReadAllText($cFile) -eq $t3 -and $c1s.Out -match 'UsesPose\.java:19  PoseStack#mulPose\(Quaternionf\) -> rotate  CALL, not rewritten: the source line changed') ($c1s.Out + [System.IO.File]::ReadAllText($cFile))
+  $k2 = Join-Path $tmp 'k2.log'
+  Invoke-Javac3 (Join-Path $tmp 'k2') $k2 -Verbose
+  $c2 = Invoke-Applier3 $k2 -Apply
+  Assert-Case 'call: -Xdiags:verbose single-candidate form ("method only in class Single cannot be applied") rewritten' ((Get-Content -Raw $k2) -match 'error: method only in class Single cannot be applied to given types' -and $c2.Out -match 'UsesPose\.java:20  only -> turn  \[a:call-rule Single\]' -and $c2.Out -match 'edits=1 ') ($c2.Out + (Get-Content -Raw $k2))
+  $k3 = Join-Path $tmp 'k3.log'
+  Invoke-Javac3 (Join-Path $tmp 'k3') $k3
+  $left4 = @(Get-Content $k3 | Select-String ': error: ' | ForEach-Object { $_.Line.Trim() })
+  Assert-Case 'call: recompile leaves only the uncovered argument type and the unrelated owner' ($left4.Count -eq 2 -and ($left4 -join "`n") -match 'UsesPose\.java:17: error: no suitable method found for mulPose\(Vector3f\)' -and ($left4 -join "`n") -match 'UsesPose\.java:24: error: no suitable method found for mulPose\(Quaternionf\)') ($left4 -join "`n")
 
   $r = & pwsh -NoProfile -File (Join-Path $PSScriptRoot 'Invoke-CompilerRenames.ps1') -Log (Join-Path $tmp 'nope.log') -Members $script:members -Jar $script:newJar -Root $tmp 2>&1 | Out-String
   Assert-Case 'missing log exits 1' ($LASTEXITCODE -eq 1) $r

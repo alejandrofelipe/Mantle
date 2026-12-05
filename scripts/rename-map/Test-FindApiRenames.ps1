@@ -58,6 +58,8 @@ try {
     'moved net.minecraft.fix.Minecraft screen gui.screen()'
     'moved net.minecraft.fix.Minecraft setScreen gui.setScreen'
     'moved net.minecraft.fix.Minecraft tick gui.tick'
+    'call net.minecraft.fix.PoseStack mulPose org.joml.fix.Quaternionf,* rotate'
+    'call net.minecraft.fix.Screen render * extractRenderState'
   )
   $out = Join-Path $tmp 'out'
   $mapOut = Join-Path $tmp 'map.txt'; $memOut = Join-Path $tmp 'members.tsv'
@@ -123,6 +125,9 @@ try {
   Assert-Case 'field rules run before the class rules' ($map.IndexOf('field net.minecraft.fix.EntityType.PIG') -lt $map.IndexOf('class net.minecraft.fix.Graphics ') -and $map.IndexOf('field net.minecraft.fix.Items.RED_DYE') -lt $map.IndexOf('class net.minecraft.fix.Graphics ')) $map
   Assert-Case 'moved rows copied into the member table' ($members -match "(?m)^moved`tnet/minecraft/fix/Minecraft`tnet/minecraft/fix/Minecraft`tscreen`tgui\.screen\(\)`t" -and $members -match "(?m)^moved`tnet/minecraft/fix/Minecraft`tnet/minecraft/fix/Minecraft`tsetScreen`tgui\.setScreen`t") $members
   Assert-Case 'moved member that still exists: warning' ($warnings -match 'moved member net\.minecraft\.fix\.Minecraft#tick still exists') $warnings
+  Assert-Case 'call rows copied into the member table (argument types kept verbatim)' ($members -match "(?m)^call`tnet/minecraft/fix/PoseStack`tnet/minecraft/fix/PoseStack`tmulPose`trotate`torg\.joml\.fix\.Quaternionf,\*`t-`t-`tcall\r?$") $members
+  Assert-Case 'call line whose method is gone: warning (cannot find symbol, the table handles it)' ($warnings -match 'call method net\.minecraft\.fix\.Screen#render is gone from the new jar' -and $warnings -notmatch 'PoseStack#mulPose is gone') $warnings
+  Assert-Case 'summary counts call lines' ($r -match ' calls=2 ') $r
   $changed = Get-Content (Join-Path $out 'changed.tsv') -Raw
   Assert-Case 'changed.tsv: same-name field with a new type' ($changed -match "field`tnet/minecraft/fix/Items`tnet/minecraft/fix/Items`tCOPPER_BLOCK`tLnet/minecraft/fix/Item;`tLnet/minecraft/fix/WeatheringCopperCollection;") $changed
 
@@ -149,6 +154,9 @@ try {
   Set-Content -LiteralPath $ov -Value @('moved net.minecraft.fix.Nope screen gui.screen()', 'moved net.minecraft.fix.Minecraft screen')
   $r = & pwsh -NoProfile -File $tool -OldJar $oldJar -NewJar $newJar -Out $out -Overrides $ov 2>&1 | Out-String
   Assert-Case 'bad moved lines exit 2 (owner not in the new jar, missing replacement)' ($LASTEXITCODE -eq 2 -and $r -match 'line 1: moved owner not in new jar' -and $r -match 'line 2: moved <owner> <member> <replacement>') $r
+  Set-Content -LiteralPath $ov -Value @('call net.minecraft.fix.Nope mulPose X rotate', 'call net.minecraft.fix.PoseStack mulPose', 'call net.minecraft.fix.PoseStack mulPose Quaternionf, rotate')
+  $r = & pwsh -NoProfile -File $tool -OldJar $oldJar -NewJar $newJar -Out $out -Overrides $ov 2>&1 | Out-String
+  Assert-Case 'bad call lines exit 2 (owner not in the new jar, missing fields, bad type list)' ($LASTEXITCODE -eq 2 -and $r -match 'line 1: call owner not in new jar' -and $r -match 'line 2: call <owner> <method>' -and $r -match 'line 3: call ') $r
   $r = & pwsh -NoProfile -File $tool -OldJar (Join-Path $tmp 'nope.jar') -NewJar $newJar -Out $out 2>&1 | Out-String
   Assert-Case 'missing jar exits 1' ($LASTEXITCODE -eq 1) $r
 } finally {

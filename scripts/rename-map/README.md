@@ -123,7 +123,9 @@ a low score on a `desc-unique` row (`incrementFrameNumber` → `endFrame`) is a 
 Overrides file lines: `class <old> <new>`, `method|field <oldOwner> <oldName> <oldDesc|*> <newName>`,
 `hint <owner> <name> <message>` (printed by the applier for an override/call with no rename, e.g. `renderBg`),
 `rule <kind> <old> <new>` (copied into the map), `moved <owner> <member> <replacement>` (M8+, see "Moved members" below;
-copied into the member table as a `moved` row). `-Explain "old.Fqn,new.Fqn"` prints the similarity features of a pair.
+copied into the member table as a `moved` row), `call <owner> <method> <argType[,argType...]> <newName>` (M9+, see
+"Renames shadowed by a surviving overload" below; copied into the member table as a `call` row, argument types in the
+`oldDesc` column). `-Explain "old.Fqn,new.Fqn"` prints the similarity features of a pair.
 
 **Same-name member swaps — the jar diff can't see them.** Only members whose old name is *gone* get paired, so when a
 version moves a name onto another member (MC 26.1: `RenderTypes.entityCutoutNoCull` → `entityCutout`, while the old
@@ -151,13 +153,14 @@ classes, method headers, `@Override`) and the jar's class hierarchy, then edits 
   disambiguated by the argument types javac prints, else listed as ambiguous;
 - **(b)** `method does not override or implement a method from a supertype`: the declaration is renamed when a supertype
   method with that name/arity was renamed (refused when the class already declares the new name);
+- **(m)** `moved` and **(k)** `call` lines of the overrides file (below);
 
 and reports: unresolved overrides and hinted calls (with the overrides file's `hint`), ambiguous spots, low-similarity
 renames used, and **(c) possible dead overrides** — methods without `@Override` whose name/arity matches a renamed or
 hinted supertype method that no longer exists (they compile and are never called: the `renderBg` trap; also run it with an
 empty log after the class map to get only this report). Gradle repeats every error in its failure summary, indented; the
 tool dedupes. Edits keep encoding, BOM and line endings. Exit `0` ok, `1` bad arguments. Last line:
-`errors=<n> edits=<n> files=<n> ambiguous=<n> unresolvedOverrides=<n> deadOverrides=<n> moved=<n>`.
+`errors=<n> edits=<n> files=<n> ambiguous=<n> unresolvedOverrides=<n> deadOverrides=<n> moved=<n> calls=<n>`.
 
 **Moved members (M8+).** A member reached through another object now (MC 26.2: `Minecraft#screen` → `gui.screen()`,
 `#setScreen` → `gui.setScreen`, `#getMainRenderTarget` → `gameRenderer.mainRenderTarget()`, the old `Gui` HUD members →
@@ -174,6 +177,34 @@ therefore a no-op instead of `mc.gui.gui.screen()()`. javac reports only the inn
 renames; the summary line ends with `moved=<n>` edits. A `moved` member that still exists on the owner is a warning of the
 jar diff (only rejected call sites are rewritten). Members whose replacement is not receiver-relative (`Options#hideGui` →
 `mc.gui.hud.isHidden()`) stay a `hint`.
+
+**Renames shadowed by a surviving overload (`call` lines, M9+).** MC 26.3 renamed `PoseStack#mulPose(Quaternionfc)` to
+`rotate(Quaternionfc)` while `mulPose(Matrix4fc)` / `mulPose(Transformation)` remain, so an old `ps.mulPose(quaternion)` is
+never `cannot find symbol` (the table row `mulPose -> rotate` exists, desc-unique, but nothing triggers it): javac prints
+
+```
+X.java:14: error: no suitable method found for mulPose(Quaternionf)
+    ps.mulPose(q);
+      ^
+    method PoseStack.mulPose(Matrix4fc) is not applicable
+      (argument mismatch; Quaternionf cannot be converted to Matrix4fc)
+    method PoseStack.mulPose(Transformation) is not applicable
+```
+
+`call com.mojang.blaze3d.vertex.PoseStack mulPose org.joml.Quaternionf rotate` renames the identifier at that caret when
+(1) one of the classes javac lists as declaring the candidates (`PoseStack` above), or one of its supertypes (source chain,
+then jar), is `<owner>` (the **new** jar's FQN; validated: error when the owner is missing, warning when `<method>` is gone
+from it — then javac says `cannot find symbol` and the table handles it — or `<newName>` is not declared by it), and
+(2) the argument types javac prints match positionally: the same simple name (an FQN in the line is compared by its simple
+name), `*`, or a subtype — only when javac's type resolves in `--jar`/the roots (JOML is in neither: one line per printed
+type, `Quaternionf` and `Quaternionfc`). A receiver of a subtype (`MyStack extends PoseStack`) works: javac lists the
+supertype's candidates. A call on an unrelated owner with the same method name, or with other argument types
+(`mulPose(Vector3f)`, listed as `CALL rule not applied`), is not touched. Like `moved`, only a caret javac pinned is
+rewritten (a stale log is listed, not applied: the other `mulPose` on the line may be an overload that compiles). With a
+**single** surviving overload javac's compact diagnostics print `incompatible types: A cannot be converted to B` at the
+argument, which is not handled; compile with `-Xdiags:verbose` (not part of `flow.init.gradle`) to get `method m in class
+Owner cannot be applied to given types;` + `found: A`, which is. Varargs are not expanded (the argument count must equal
+the line's). The summary line ends with `calls=<n>` edits.
 
 Known limits: anonymous classes are typed by their `new X(..)` header (a lambda with a block body inside that header
 hides it); enum constant bodies and local classes inside lambdas are not indexed; supertypes outside the jar and the

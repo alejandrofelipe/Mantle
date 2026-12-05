@@ -9,7 +9,8 @@
     classes.tsv   old -> new class pairs and how each was matched (override / moved / inner-classes / nested-classes /
                   outer-renamed / similarity[-xpkg] / shape-over-name / moved-split / moved-low-shape)
     members.tsv   method/field renames inside class pairs: kind, old/new owner, old/new name, old/new descriptor, static,
-                  how (desc-unique / name-tiebreak(score) / override) + 'hint' rows from the overrides file
+                  how (desc-unique / name-tiebreak(score) / override) + 'hint', 'moved' and 'call' rows from the
+                  overrides file
     map.txt       rename-map rules for Invoke-RenameMap.ps1 ('field' rules for moved static fields and constants folded
                   into collections, 'class' rules, the overrides file's 'rule' lines); 'moved' lines go to members.tsv
     changed.tsv   members whose name survived with another descriptor/type (same-name caller review)

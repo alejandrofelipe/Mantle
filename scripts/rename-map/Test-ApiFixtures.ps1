@@ -13,7 +13,17 @@
 # 0.5a follow-ups: a DYED_ collection (Items.<COLOR>_TERRACOTTA -> Items.DYED_TERRACOTTA.pick), an incomplete copper family
 # (COPPER_BARS was already a CopperItems record: warning, no rule) and a weak moved field (Pond.CODEC -> Serializers.CODEC).
 # M9 (26.3) additions: wrong desc-unique pairings an overrides '-' line must reject, a field (Mob.swingTime ->
-# damageCooldownTime) and a method of a nested class (Behaviour$StateBase.blocksMotion -> isLightPermeable).
+# damageCooldownTime) and a method of a nested class (Behaviour$StateBase.blocksMotion -> isLightPermeable); a rename
+# shadowed by surviving overloads for 'call' lines (PoseStack#mulPose(Quaternionfc) -> rotate while mulPose(Matrix4fc) /
+# mulPose(Transformation) remain; Single#only(Quaternionfc) -> turn while only(Matrix4fc) remains: javac's single-candidate
+# form). $JomlFix: a library outside net.minecraft (in both jars, ignored by the default --prefix).
+
+$JomlFix = @{
+  'org/joml/fix/Quaternionfc.java' = 'package org.joml.fix; public interface Quaternionfc {}'
+  'org/joml/fix/Quaternionf.java'  = 'package org.joml.fix; public class Quaternionf implements Quaternionfc {}'
+  'org/joml/fix/Matrix4fc.java'    = 'package org.joml.fix; public interface Matrix4fc {}'
+  'org/joml/fix/Vector3f.java'     = 'package org.joml.fix; public class Vector3f {}'
+}
 
 $FixColors = 'WHITE', 'ORANGE', 'MAGENTA', 'LIGHT_BLUE', 'YELLOW', 'LIME', 'PINK', 'GRAY', 'LIGHT_GRAY', 'CYAN', 'PURPLE', 'BLUE', 'BROWN', 'GREEN', 'RED', 'BLACK'
 $FixCopper = 'COPPER_BLOCK', 'EXPOSED_COPPER', 'WEATHERED_COPPER', 'OXIDIZED_COPPER', 'WAXED_COPPER_BLOCK', 'WAXED_EXPOSED_COPPER', 'WAXED_WEATHERED_COPPER', 'WAXED_OXIDIZED_COPPER'
@@ -57,6 +67,10 @@ public abstract class Screen implements Renderable {
   'net/minecraft/fix/Unrelated.java'          = 'package net.minecraft.fix; public class Unrelated { public void paint() {} }'
   'net/minecraft/fix/Mob.java'                = 'package net.minecraft.fix; public class Mob { public int swingTime; public int health; }'
   'net/minecraft/fix/Behaviour.java'          = 'package net.minecraft.fix; public class Behaviour { public static class StateBase { public boolean blocksMotion() { return true; } public boolean isAir() { return false; } } }'
+  'net/minecraft/fix/Transformation.java'     = 'package net.minecraft.fix; public class Transformation {}'
+  'net/minecraft/fix/PoseStack.java'          = 'package net.minecraft.fix; import org.joml.fix.*; public class PoseStack { public void mulPose(Quaternionfc q) {} public void mulPose(Matrix4fc m) {} public void mulPose(Transformation t) {} public void scale(float s) {} }'
+  'net/minecraft/fix/Single.java'             = 'package net.minecraft.fix; import org.joml.fix.*; public class Single { public void only(Quaternionfc q) {} public void only(Matrix4fc m) {} }'
+  'net/minecraft/fix/Gizmo.java'              = 'package net.minecraft.fix; import org.joml.fix.*; public class Gizmo { public void mulPose(Matrix4fc m) {} public void mulPose(Transformation t) {} }'
   'net/minecraft/fix/Types.java'              = 'package net.minecraft.fix; public class Types { public static String cutout(String t) { return t; } public static String cutoutNoCull(String t) { return t; } public static String decal(String t) { return t; } public static String cutoutAlt(String t) { return t; } }'
   'net/minecraft/fix/a/Thing.java'           = 'package net.minecraft.fix.a; public class Thing { public int size() { return 0; } public String name() { return ""; } public void tick() {} }'
   'net/minecraft/fix/a/Gone.java'             = 'package net.minecraft.fix.a; public class Gone { public void x() {} }'
@@ -130,6 +144,10 @@ public abstract class Screen implements Renderable {
   'net/minecraft/fix/Unrelated.java'                  = 'package net.minecraft.fix; public class Unrelated { public void paint() {} }'
   'net/minecraft/fix/Mob.java'                        = 'package net.minecraft.fix; public class Mob { public int damageCooldownTime; public int health; }'
   'net/minecraft/fix/Behaviour.java'                  = 'package net.minecraft.fix; public class Behaviour { public static class StateBase { public boolean isLightPermeable() { return true; } public boolean isAir() { return false; } } }'
+  'net/minecraft/fix/Transformation.java'             = 'package net.minecraft.fix; public class Transformation {}'
+  'net/minecraft/fix/PoseStack.java'                  = 'package net.minecraft.fix; import org.joml.fix.*; public class PoseStack { public void rotate(Quaternionfc q) {} public void mulPose(Matrix4fc m) {} public void mulPose(Transformation t) {} public void scale(float s) {} }'
+  'net/minecraft/fix/Single.java'                     = 'package net.minecraft.fix; import org.joml.fix.*; public class Single { public void turn(Quaternionfc q) {} public void only(Matrix4fc m) {} }'
+  'net/minecraft/fix/Gizmo.java'                      = 'package net.minecraft.fix; import org.joml.fix.*; public class Gizmo { public void mulPose(Matrix4fc m) {} public void mulPose(Transformation t) {} }'
   'net/minecraft/fix/Types.java'                   = 'package net.minecraft.fix; public class Types { public static String cutoutCull(String t) { return t; } public static String cutout(String t) { return t; } }'
   'net/minecraft/fix/b/Thing.java'                    = 'package net.minecraft.fix.b; public class Thing { public int size() { return 0; } public String name() { return ""; } public void tick() {} }'
   'net/minecraft/fix/b/Replacement.java'              = 'package net.minecraft.fix.b; public class Replacement { public void y(int a) {} }'
@@ -159,3 +177,4 @@ public record CuboidModel(String parent, Object geometry, Boolean ambientOcclusi
 }
 '@
 }
+foreach ($k in $JomlFix.Keys) { $OldApi[$k] = $JomlFix[$k]; $NewApi[$k] = $JomlFix[$k] }

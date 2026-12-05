@@ -49,6 +49,13 @@ public class FindApiRenames {
   /** Overrides {@code moved} line: a member gone from {@code owner} (new jar), reached through another object now. */
   record Moved(String owner, String member, String replacement) {}
 
+  /**
+   * Overrides {@code call} line: a call {@code owner#method(argTypes)} rejected by javac as "no suitable method" (another
+   * overload of the name survives) becomes {@code newName(..)} (MC 26.3: {@code PoseStack#mulPose(Quaternionf)} ->
+   * {@code rotate}, while {@code mulPose(Matrix4fc)} / {@code mulPose(Transformation)} remain).
+   */
+  record Call(String owner, String method, String argTypes, String newName) {}
+
   static final String[] DYE_COLORS = {"LIGHT_BLUE", "LIGHT_GRAY", "WHITE", "ORANGE", "MAGENTA", "YELLOW", "LIME", "PINK", "GRAY", "CYAN",
     "PURPLE", "BLUE", "BROWN", "GREEN", "RED", "BLACK"}; // longest prefixes first (LIGHT_GRAY_ before GRAY_)
 
@@ -251,6 +258,7 @@ public class FindApiRenames {
     List<Hint> hints = new ArrayList<>();
     List<Rule> extraRules = new ArrayList<>();
     List<Moved> moves = new ArrayList<>();
+    List<Call> calls = new ArrayList<>();
     List<String> overrideErrors = new ArrayList<>(), overrideWarnings = new ArrayList<>();
     if (opt.containsKey("overrides")) {
       int ln = 0;
@@ -299,6 +307,22 @@ public class FindApiRenames {
             if (oc.methods.stream().anyMatch(x -> x.name.equals(p[1])) || oc.fields.stream().anyMatch(x -> x.name.equals(p[1])))
               overrideWarnings.add("line " + ln + ": moved member " + p[0] + "#" + p[1] + " still exists in the new jar (only rejected call sites are rewritten)");
             moves.add(new Moved(o, p[1], p[2]));
+          }
+          case "call" -> {
+            // call <owner> <method> <argType[,argType...]> <newName>: owner is the NEW jar's class javac lists the
+            // surviving overloads of (or a supertype of it); argument types as javac prints them, FQN or simple, '*' = any
+            String[] p = rest.split("\\s+");
+            if (p.length != 4) { overrideErrors.add("line " + ln + ": call <owner> <method> <argType[,argType...]> <newName>"); continue; }
+            String o = p[0].replace('.', '/');
+            Cls oc = newJar.get(o);
+            if (oc == null) { overrideErrors.add("line " + ln + ": call owner not in new jar: " + p[0]); continue; }
+            if (!p[1].matches("[A-Za-z_$][\\w$]*") || !p[3].matches("[A-Za-z_$][\\w$]*")) { overrideErrors.add("line " + ln + ": call method and new name must be identifiers"); continue; }
+            if (!p[2].matches("(\\*|[A-Za-z_$][\\w$.]*(\\[\\])*)(,(\\*|[A-Za-z_$][\\w$.]*(\\[\\])*))*")) { overrideErrors.add("line " + ln + ": call argument types must be type names separated by ',' (no spaces): " + p[2]); continue; }
+            if (oc.methods.stream().noneMatch(x -> x.name.equals(p[1])))
+              overrideWarnings.add("line " + ln + ": call method " + p[0] + "#" + p[1] + " is gone from the new jar: javac reports 'cannot find symbol', the member table handles it (use a method line)");
+            if (oc.methods.stream().noneMatch(x -> x.name.equals(p[3])))
+              overrideWarnings.add("line " + ln + ": call target " + p[0] + "#" + p[3] + " is not declared by the owner in the new jar (inherited?)");
+            calls.add(new Call(o, p[1], p[2], p[3]));
           }
           default -> overrideErrors.add("line " + ln + ": unknown kind '" + f[0] + "'");
         }
@@ -565,6 +589,7 @@ public class FindApiRenames {
     }
     for (Hint h : hints) memberRows.add(String.join("\t", "hint", h.owner, classMap.getOrDefault(h.owner, h.owner), h.name, "-", "-", "-", "-", h.message));
     for (Moved mv : moves) memberRows.add(String.join("\t", "moved", mv.owner, mv.owner, mv.member, mv.replacement, "-", "-", "-", "moved"));
+    for (Call c : calls) memberRows.add(String.join("\t", "call", c.owner, c.owner, c.method, c.newName, c.argTypes, "-", "-", "call"));
     // same FQN, another class (MC 26.2: the old Gui is Hud, Gui is new): old callers of a name both classes have still compile
     for (var e : classMap.entrySet()) {
       Cls reused = newJar.get(e.getKey());
@@ -647,10 +672,10 @@ public class FindApiRenames {
     Files.write(out.resolve("warnings.txt"), warnings);
     Files.write(out.resolve("map.txt"), map);
     long renamedCount = classMap.entrySet().stream().filter(e -> !simple(e.getKey()).equals(simple(e.getValue()))).count();
-    System.out.printf(Locale.ROOT, "old=%d new=%d removedClasses=%d addedClasses=%d classPairs=%d (renamed=%d moved=%d) mapRules=%d methodRenames=%d fieldRenames=%d fieldMoves=%d (weak=%d) collectionRules=%d hints=%d moved=%d changed=%d warnings=%d unmatched=%d%n",
+    System.out.printf(Locale.ROOT, "old=%d new=%d removedClasses=%d addedClasses=%d classPairs=%d (renamed=%d moved=%d) mapRules=%d methodRenames=%d fieldRenames=%d fieldMoves=%d (weak=%d) collectionRules=%d hints=%d moved=%d calls=%d changed=%d warnings=%d unmatched=%d%n",
       oldJar.size(), newJar.size(), removed.size(), added.size(), classMap.size(), renamedCount, classMap.size() - renamedCount,
       nestedRules.size() + forcedRules.size() + renamedRules.size() + movedRules.size() + extra.size() + fieldRules.size() + collectionLines.size(),
-      methodCount, fieldCount, fieldRules.size(), weakFieldRules.size(), collectionLines.size(), hints.size(), moves.size(), changedRows.size(), warnings.size(), removedRows.size());
+      methodCount, fieldCount, fieldRules.size(), weakFieldRules.size(), collectionLines.size(), hints.size(), moves.size(), calls.size(), changedRows.size(), warnings.size(), removedRows.size());
     for (String w : warnings) System.out.println("WARNING: " + w);
   }
 

@@ -16,13 +16,17 @@
     (m) 'moved' rows (overrides file 'moved <owner> <member> <replacement>'): at a 'cannot find symbol' caret whose
         location is <owner> (or a subtype) the identifier becomes <replacement> (mc.screen -> mc.gui.screen(),
         mc.setScreen(s) -> mc.gui.setScreen(s)); method references and assignments are reported instead;
+    (k) 'call' rows (overrides file 'call <owner> <method> <argType[,...]> <newName>'): at a 'no suitable method found
+        for m(A)' caret (single surviving overload: compile with -Xdiags:verbose, 'method m in class X cannot be applied')
+        whose candidates are declared by <owner> (or a subtype) and whose argument types match, m becomes <newName>
+        (ps.mulPose(quaternion) -> ps.rotate(quaternion) while mulPose(Matrix4fc) survives);
   and reports (never edits):
     (c) "possible dead overrides": methods WITHOUT @Override whose name/arity matches a renamed or hinted supertype
         method that no longer exists (they compile and are never called - the renderBg trap);
     unresolved overrides (with the overrides file's 'hint' text when there is one), ambiguous spots.
   Default is a DRY RUN; -Apply rewrites (only the reported identifiers; encoding, BOM and line endings untouched).
   Loop: compile -> Invoke-CompilerRenames -Apply -> compile, until it reports edits=0.
-  Last line: errors=<n> edits=<n> files=<n> ambiguous=<n> unresolvedOverrides=<n> deadOverrides=<n> moved=<n>.
+  Last line: errors=<n> edits=<n> files=<n> ambiguous=<n> unresolvedOverrides=<n> deadOverrides=<n> moved=<n> calls=<n>.
   Exit code: 0 ok, 1 bad arguments.
 
 .EXAMPLE

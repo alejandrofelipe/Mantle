@@ -24,6 +24,10 @@ import java.util.zip.ZipFile;
  *       supertype method with that name and arity was renamed;</li>
  *   <li>(m) {@code moved} rows of the overrides file: at a {@code cannot find symbol} caret whose location is the row's
  *       owner (or a subtype), the identifier becomes the replacement ({@code mc.screen -> mc.gui.screen()});</li>
+ *   <li>(k) {@code call} rows of the overrides file: at a {@code no suitable method found for m(A)} caret (or, with
+ *       {@code -Xdiags:verbose}, {@code method m in class X cannot be applied to given types}) whose candidates are declared
+ *       by the row's owner (or a subtype) and whose argument types match, {@code m} becomes the row's new name
+ *       ({@code ps.mulPose(quaternion) -> ps.rotate(quaternion)} while {@code mulPose(Matrix4fc)} survives);</li>
  *   <li>(c) reports (never edits) "possible dead overrides": methods without {@code @Override} whose name/arity matches a
  *       renamed or hinted supertype method that no longer exists - they compile and are never called.</li>
  * </ol>
@@ -35,7 +39,8 @@ import java.util.zip.ZipFile;
  */
 public class CompilerRenames {
   // ---------- inputs ----------
-  record JErr(Path file, int line, int col, String msg, String symbol, String location, String srcLine) {}
+  /** One javac error; {@code detail} = its following lines up to the next error (candidate lists, required/found). */
+  record JErr(Path file, int line, int col, String msg, String symbol, String location, String srcLine, List<String> detail) {}
 
   record Row(String kind, String oldOwner, String newOwner, String oldName, String newName, String oldDesc, String newDesc, boolean isStatic, String how) {}
 
@@ -43,6 +48,12 @@ public class CompilerRenames {
 
   /** Overrides {@code moved} row: {@code x.member} -> {@code x.<replacement>} where javac's location is {@code owner} (or a subtype). */
   record Moved(String owner, String member, String replacement) {}
+
+  /**
+   * Overrides {@code call} row: {@code owner#method(argTypes)} rejected as "no suitable method" (another overload of the
+   * name survives) -> {@code newName}. {@code argTypes}: type names as javac prints them (FQN or simple), {@code *} = any.
+   */
+  record Call(String owner, String method, List<String> argTypes, String newName) {}
 
   record JarCls(String name, String sup, List<String> ifs, Map<String, Set<Integer>> methods) {}
 
@@ -86,9 +97,10 @@ public class CompilerRenames {
     List<Row> rows = new ArrayList<>();
     List<Hint> hints = new ArrayList<>();
     List<Moved> moves = new ArrayList<>();
-    readMembers(Path.of(opt.get("members")), rows, hints, moves);
+    List<Call> calls = new ArrayList<>();
+    readMembers(Path.of(opt.get("members")), rows, hints, moves, calls);
     Map<String, JarCls> jar = readJar(Path.of(opt.get("jar")));
-    CompilerRenames tool = new CompilerRenames(roots, rows, hints, moves, jar);
+    CompilerRenames tool = new CompilerRenames(roots, rows, hints, moves, calls, jar);
     tool.run(errs, apply, opt.get("log"));
   }
 
@@ -124,8 +136,10 @@ public class CompilerRenames {
         Matcher l = Pattern.compile("^\\s*location:\\s*(.*)$").matcher(lines.get(j));
         if (l.matches()) loc = l.group(1).trim();
       }
+      List<String> detail = new ArrayList<>();
+      for (int j = i + (col >= 0 ? 3 : 2); j < Math.min(i + 400, lines.size()) && !ERR.matcher(lines.get(j)).matches(); j++) detail.add(at.apply(j));
       Path f = Path.of(m.group(1).trim()).toAbsolutePath().normalize();
-      JErr e = new JErr(f, Integer.parseInt(m.group(2)), col, m.group(3).trim(), sym, loc, src);
+      JErr e = new JErr(f, Integer.parseInt(m.group(2)), col, m.group(3).trim(), sym, loc, src, detail);
       out.putIfAbsent(f + "|" + e.line + "|" + col + "|" + e.msg + "|" + sym + "|" + loc, e);
     }
     rawErrors = (int) lines.stream().filter(l -> ERR.matcher(l).matches()).count();
@@ -134,13 +148,14 @@ public class CompilerRenames {
 
   static int rawErrors;
 
-  static void readMembers(Path tsv, List<Row> rows, List<Hint> hints, List<Moved> moves) throws IOException {
+  static void readMembers(Path tsv, List<Row> rows, List<Hint> hints, List<Moved> moves, List<Call> calls) throws IOException {
     for (String l : Files.readAllLines(tsv, StandardCharsets.UTF_8)) {
       if (l.isBlank() || l.startsWith("#")) continue;
       String[] f = l.split("\t", 9);
       if (f.length < 9) continue;
       if (f[0].equals("hint")) hints.add(new Hint(f[1], f[2], f[3], f[8]));
       else if (f[0].equals("moved")) moves.add(new Moved(f[1], f[3], f[4]));
+      else if (f[0].equals("call")) calls.add(new Call(f[1], f[3], List.of(f[5].split(",")), f[4]));
       else rows.add(new Row(f[0], f[1], f[2], f[3], f[4], f[5], f[6], f[7].equals("1"), f[8]));
     }
   }
@@ -185,16 +200,18 @@ public class CompilerRenames {
   final Map<String, List<Row>> rowsByOwner = new HashMap<>();
   final Map<String, List<Hint>> hintsByOwner = new HashMap<>();
   final Map<String, List<Moved>> movesByOwner = new HashMap<>();
+  final Map<String, List<Call>> callsByMethod = new HashMap<>();
   final Map<String, JarCls> jar;
   final Map<String, List<String>> jarBySimple = new HashMap<>();
   final Map<Path, SrcFile> files = new LinkedHashMap<>();
   final Map<String, TypeDecl> srcByFqn = new HashMap<>();
   final Map<String, List<TypeDecl>> srcBySimple = new HashMap<>();
 
-  CompilerRenames(List<Path> roots, List<Row> rows, List<Hint> hints, List<Moved> moves, Map<String, JarCls> jar) throws IOException {
+  CompilerRenames(List<Path> roots, List<Row> rows, List<Hint> hints, List<Moved> moves, List<Call> calls, Map<String, JarCls> jar) throws IOException {
     this.roots = roots;
     this.jar = jar;
     for (Moved mv : moves) movesByOwner.computeIfAbsent(mv.owner, k -> new ArrayList<>()).add(mv);
+    for (Call c : calls) callsByMethod.computeIfAbsent(c.method, k -> new ArrayList<>()).add(c);
     for (Row r : rows) {
       rowsByOwner.computeIfAbsent(r.newOwner, k -> new ArrayList<>()).add(r);
       if (!r.oldOwner.equals(r.newOwner)) rowsByOwner.computeIfAbsent(r.oldOwner, k -> new ArrayList<>()).add(r);
@@ -580,16 +597,18 @@ public class CompilerRenames {
   final Set<String> ambiguous = new TreeSet<>(), unresolvedOverrides = new TreeSet<>(), dead = new TreeSet<>(), skipped = new TreeSet<>(), lowSimilarity = new TreeSet<>();
 
   void run(List<JErr> errs, boolean apply, String logName) throws IOException {
-    int symbolErrors = 0, overrideErrors = 0, other = 0;
+    int symbolErrors = 0, overrideErrors = 0, callErrors = 0, other = 0;
     for (JErr e : errs) {
       SrcFile f = files.get(e.file);
       boolean underRoot = roots.stream().anyMatch(r -> e.file.startsWith(r));
       boolean sym = e.msg.equals("cannot find symbol") || e.msg.startsWith("invalid method reference");
       boolean ovr = e.msg.startsWith("method does not override or implement a method from a supertype");
-      if (!sym && !ovr) { other++; continue; }
+      boolean call = !callsByMethod.isEmpty() && (NO_SUITABLE.matcher(e.msg).matches() || CANNOT_APPLY.matcher(e.msg).matches());
+      if (!sym && !ovr && !call) { other++; continue; }
       if (f == null || !underRoot) { skipped.add(rel(e.file) + ":" + e.line + " not under --root: " + e.msg); continue; }
       if (sym && (e.symbol.startsWith("method ") || e.symbol.startsWith("variable "))) { symbolErrors++; onSymbol(e, f); }
       else if (ovr) { overrideErrors++; onOverride(e, f); }
+      else if (call) { if (onCall(e, f)) callErrors++; else other++; }
       else other++;
     }
     findDeadOverrides();
@@ -600,7 +619,7 @@ public class CompilerRenames {
     for (Edit ed : edits) if (seen.add(ed.file + "|" + ed.start)) byFile.computeIfAbsent(ed.file, k -> new ArrayList<>()).add(ed);
     int count = 0, written = 0;
     System.out.println("compiler-renames: " + (apply ? "APPLY" : "DRY RUN (nothing written; pass --apply to rewrite)"));
-    System.out.println("  log:   " + logName + "  (errors raw=" + rawErrors + " unique=" + errs.size() + "; symbol=" + symbolErrors + " override=" + overrideErrors + " other=" + other + ")");
+    System.out.println("  log:   " + logName + "  (errors raw=" + rawErrors + " unique=" + errs.size() + "; symbol=" + symbolErrors + " override=" + overrideErrors + " call=" + callErrors + " other=" + other + ")");
     System.out.println("  roots: " + roots + "  (" + files.size() + " source files indexed)");
     System.out.println();
     System.out.println("Edits:");
@@ -624,8 +643,9 @@ public class CompilerRenames {
     section("Skipped", skipped);
     if (apply) System.out.println("written=" + written);
     long movedEdits = byFile.values().stream().flatMap(List::stream).filter(ed -> ed.why.startsWith("a:moved")).count();
-    System.out.printf("errors=%d edits=%d files=%d ambiguous=%d unresolvedOverrides=%d deadOverrides=%d moved=%d%n",
-      errs.size(), count, byFile.size(), ambiguous.size(), unresolvedOverrides.size(), dead.size(), movedEdits);
+    long callEdits = byFile.values().stream().flatMap(List::stream).filter(ed -> ed.why.startsWith("a:call-rule")).count();
+    System.out.printf("errors=%d edits=%d files=%d ambiguous=%d unresolvedOverrides=%d deadOverrides=%d moved=%d calls=%d%n",
+      errs.size(), count, byFile.size(), ambiguous.size(), unresolvedOverrides.size(), dead.size(), movedEdits, callEdits);
   }
 
   static void section(String title, Set<String> items) {
@@ -737,6 +757,86 @@ public class CompilerRenames {
     else if (!isMethod && callRepl && after.matches("(?s)^\\s*(?:[-+*/%&|^]|<<|>>>?)?=(?!=).*")) why = "assignment to a field that became a call";
     if (why != null) { unresolvedOverrides.add(where + "  " + label + "  MOVED, not rewritten: " + why + "  (" + typeName + ")"); return true; }
     edits.add(new Edit(f.path, pos, name, mv.replacement, "a:moved " + simpleOwner(mv.owner)));
+    return true;
+  }
+
+  // javac: several overloads ("no suitable method found for m(A)" + "method Owner.m(B) is not applicable" lines) or, with
+  // -Xdiags:verbose, a single one ("method m in class Owner cannot be applied to given types;" + "found: A")
+  static final Pattern NO_SUITABLE = Pattern.compile("^no suitable method found for ([A-Za-z_$][\\w$]*)\\((.*)\\)$");
+  static final Pattern CANNOT_APPLY = Pattern.compile("^method ([A-Za-z_$][\\w$]*) in (?:class|interface|enum|record) (.+?) cannot be applied to given types;?$");
+
+  /**
+   * Overrides {@code call} lines at a call javac rejected because another overload of the name survives
+   * ({@code ps.mulPose(quaternion)} -> {@code ps.rotate(quaternion)}). The owner comes from the classes javac names as the
+   * declarers of the surviving candidates (a subtype receiver lists its supertype's methods, so it matches too); the call
+   * line's owner must be one of them or one of their supertypes. Argument types must match positionally: same simple name,
+   * {@code *}, or a subtype when javac's type resolves in the jar/sources. Only the pinned caret is rewritten (a stale log is
+   * listed, not applied). False when no call line names this method (the error is not ours).
+   */
+  boolean onCall(JErr e, SrcFile f) {
+    Matcher ns = NO_SUITABLE.matcher(e.msg), ca = CANNOT_APPLY.matcher(e.msg);
+    String name;
+    List<String> args = null;
+    Set<String> declarers = new LinkedHashSet<>();
+    if (ns.matches()) {
+      name = ns.group(1);
+      args = argList(ns.group(2));
+      Pattern cand = Pattern.compile("^\\s*method\\s+(.+?)\\.(?:<.*>)?" + Pattern.quote(name) + "\\(");
+      for (String d : e.detail) { Matcher cm = cand.matcher(d); if (cm.find()) declarers.add(stripGenerics(cm.group(1)).trim()); }
+    } else if (ca.matches()) {
+      name = ca.group(1);
+      declarers.add(stripGenerics(ca.group(2)).trim());
+      for (String d : e.detail) {
+        Matcher fm = Pattern.compile("^\\s*found:\\s*(.*)$").matcher(d);
+        if (fm.matches()) { args = fm.group(1).trim().equals("no arguments") ? List.of() : argList(fm.group(1)); break; }
+      }
+    } else return false;
+    List<Call> byName = callsByMethod.getOrDefault(name, List.of());
+    if (byName.isEmpty() || args == null) return false;
+    Set<String> owners = new LinkedHashSet<>();
+    for (String d : declarers) owners.addAll(jarAncestors(resolve(d, f), null, null));
+    String where = rel(f.path) + ":" + e.line;
+    String shown = name + "(" + String.join(",", args) + ")";
+    List<Call> ownerFit = byName.stream().filter(c -> owners.contains(c.owner)).toList();
+    if (ownerFit.isEmpty()) return false;
+    List<Call> fit = new ArrayList<>();
+    for (Call c : ownerFit) if (argsMatch(c.argTypes, args, f)) fit.add(c);
+    if (fit.isEmpty()) {
+      Set<String> wanted = new TreeSet<>();
+      ownerFit.forEach(c -> wanted.add(String.join(",", c.argTypes)));
+      unresolvedOverrides.add(where + "  " + simpleOwner(ownerFit.get(0).owner) + "#" + shown + "  CALL rule not applied: it covers (" + String.join(") (", wanted) + ")");
+      return true;
+    }
+    Set<String> newNames = new TreeSet<>();
+    fit.forEach(c -> newNames.add(c.newName));
+    String label = simpleOwner(fit.get(0).owner) + "#" + shown + " -> " + String.join("|", newNames);
+    if (newNames.size() > 1) { ambiguous.add(where + "  " + label + "  (several call lines fit)"); return true; }
+    // the caret pins which call of the line javac rejected; without it (stale log) the only other 'name' on the line may be
+    // an overload that still compiles
+    if (!caretMatches(e, f)) { unresolvedOverrides.add(where + "  " + label + "  CALL, not rewritten: the source line changed since the compile (stale log?)"); return true; }
+    int pos = namePosition(e, f, name);
+    if (pos < 0) { ambiguous.add(where + "  " + label + "  (position not found on the line)"); return true; }
+    edits.add(new Edit(f.path, pos, name, fit.get(0).newName, "a:call-rule " + simpleOwner(fit.get(0).owner)));
+    return true;
+  }
+
+  /** javac's argument list ({@code Quaternionf,List<String>}) as simple type names. */
+  static List<String> argList(String s) {
+    List<String> out = new ArrayList<>();
+    for (String a : splitTop(s)) { String t = stripGenerics(a).trim(); out.add(t.substring(t.lastIndexOf('.') + 1)); }
+    return out;
+  }
+
+  boolean argsMatch(List<String> want, List<String> got, SrcFile f) {
+    if (want.size() != got.size()) return false;
+    for (int i = 0; i < want.size(); i++) {
+      String w = want.get(i), g = got.get(i);
+      if (w.equals("*") || w.substring(w.lastIndexOf('.') + 1).equals(g)) continue;
+      // an argument subtype: only when javac's type and the wanted type both resolve (jar or sources)
+      List<Ref> wr = w.contains(".") ? byFqn(w) : resolve(w, f);
+      Set<String> anc = jarAncestors(resolve(g, f), null, null);
+      if (wr.isEmpty() || wr.stream().noneMatch(r -> r.jarName != null && anc.contains(r.jarName))) return false;
+    }
     return true;
   }
 

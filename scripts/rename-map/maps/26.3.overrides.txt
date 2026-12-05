@@ -8,6 +8,8 @@
 #                                                    <name> under <owner> has no rename (manual fix)
 #   rule <kind> <old> <new>                          extra Invoke-RenameMap rule, copied into the generated map
 #   moved <owner> <member> <replacement>             member reached through another object now (see README)
+#   call <owner> <method> <argType[,...]> <newName>  a call javac rejects as 'no suitable method' (another overload of
+#                                                    <method> survives) whose argument types match is renamed (README)
 
 # --- S12: desc-unique pairings that compile and are wrong (measured in the scratch tree: the applier produced them) ---
 # LivingEntity: swingTime/swinging/swingingArm are gone (swing state is private: getCurrentSwing(), isSwinging(),
@@ -17,3 +19,9 @@ hint net.minecraft.world.entity.LivingEntity swingTime removed: swing state is p
 # BlockStateBase#blocksMotion is gone (block tags decide it now); isLightPermeable is a new, unrelated ()Z method.
 method net.minecraft.world.level.block.state.BlockBehaviour$BlockStateBase blocksMotion ()Z -
 hint net.minecraft.world.level.block.state.BlockBehaviour$BlockStateBase blocksMotion removed (block tags now): see plan S15, never isLightPermeable()
+
+# --- a rename shadowed by surviving overloads: mulPose(Quaternionfc) -> rotate(Quaternionfc), while mulPose(Matrix4fc)
+# and mulPose(Transformation) remain, so old calls fail as 'no suitable method' (35 Tinkers + 4 Mantle hits). JOML is not in
+# the jar, so each argument type javac prints needs its own line (no subtype lookup). ---
+call com.mojang.blaze3d.vertex.PoseStack mulPose org.joml.Quaternionf rotate
+call com.mojang.blaze3d.vertex.PoseStack mulPose org.joml.Quaternionfc rotate

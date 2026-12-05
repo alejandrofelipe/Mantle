@@ -12,9 +12,6 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.LevelReader;
-import net.minecraft.world.level.block.Block;
-import net.minecraft.world.level.block.Blocks;
-import net.minecraft.world.level.block.DoorBlock;
 import net.minecraft.world.level.block.IceBlock;
 import net.minecraft.world.level.block.LiquidBlockContainer;
 import net.minecraft.world.level.block.state.BlockState;
@@ -49,7 +46,8 @@ public abstract class InvertedFluid extends BaseFlowingFluid {
         float sideHeight = sideFluid.getOwnHeight();
         float deltaHeight = 0.0F;
         if (sideHeight == 0.0F) {
-          if (!level.getBlockState(mutable).blocksMotion()) {
+          // 26.3: blocksMotion is gone, vanilla tests #minecraft:blocks_fluid_flow (blocks_motion + all signs)
+          if (!level.getBlockState(mutable).is(BlockTags.BLOCKS_FLUID_FLOW)) {
             BlockPos above = mutable.above();
             FluidState aboveFluid = level.getFluidState(above);
             if (this.affectsFlow(aboveFluid)) {
@@ -302,25 +300,16 @@ public abstract class InvertedFluid extends BaseFlowingFluid {
     return !Shapes.mergedFaceOccludes(voxelShape, spreadShape, direction);
   }
 
-  /** @see net.minecraft.world.level.material.FlowingFluid */
-  @SuppressWarnings("deprecation")
+  /**
+   * 26.3: as vanilla, a fluid replaces only blocks in {@code #minecraft:washed_away_by_fluids} (air, fire, saplings, corals, flower pots, ...);
+   * the block list and {@code blocksMotion} test are gone.
+   * @see net.minecraft.world.level.material.FlowingFluid
+   */
   private boolean canHoldFluid(BlockGetter level, BlockPos pos, BlockState state, Fluid fluid) {
-    Block block = state.getBlock();
-    if (block instanceof LiquidBlockContainer liquidBlockContainer) {
+    if (state.getBlock() instanceof LiquidBlockContainer liquidBlockContainer) {
       return liquidBlockContainer.canPlaceLiquid(null, level, pos, state, fluid);
-    } else if (block instanceof DoorBlock
-      || state.is(BlockTags.SIGNS)
-      || state.is(Blocks.LADDER)
-      || state.is(Blocks.SUGAR_CANE)
-      || state.is(Blocks.BUBBLE_COLUMN)) {
-      return false;
-    } else {
-      return !state.is(Blocks.NETHER_PORTAL)
-        && !state.is(Blocks.END_PORTAL)
-        && !state.is(Blocks.END_GATEWAY)
-        && !state.is(Blocks.STRUCTURE_VOID)
-        && !state.blocksMotion();
     }
+    return state.is(BlockTags.WASHED_AWAY_BY_FLUIDS);
   }
 
   /** @see net.minecraft.world.level.material.FlowingFluid */

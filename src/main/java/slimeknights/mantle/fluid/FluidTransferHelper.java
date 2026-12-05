@@ -1,5 +1,6 @@
 package slimeknights.mantle.fluid;
 
+import net.minecraft.util.Prediction;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
 import net.minecraft.core.BlockPos;
@@ -507,7 +508,7 @@ public class FluidTransferHelper {
       return filledStack;
     }
     if (!player.getInventory().add(filledStack)) {
-      player.drop(filledStack, false);
+      player.drop(filledStack, false, Prediction.PREDICTED);
     }
     return emptyStack;
   }

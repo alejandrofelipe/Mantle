@@ -1,5 +1,6 @@
 package slimeknights.mantle;
 
+import net.minecraft.util.Prediction;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NumericTag;
@@ -160,7 +161,7 @@ public class MantleEvents {
       if (!cloneInv.add(stack)) {
         // last resort, somehow we just cannot put the stack anywhere, so drop it on the ground
         // this should never happen, but better to be safe
-        clone.drop(stack, false);
+        clone.drop(stack, false, Prediction.SERVER_ONLY);
       }
     }
   }

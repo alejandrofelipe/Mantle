@@ -9,8 +9,6 @@ import net.minecraft.world.entity.player.Player;
 import net.neoforged.neoforge.capabilities.EntityCapability;
 import net.neoforged.neoforge.capabilities.RegisterCapabilitiesEvent;
 import slimeknights.mantle.Mantle;
-import slimeknights.mantle.network.MantleNetwork;
-import slimeknights.mantle.network.packet.SwingArmPacket;
 
 import org.jspecify.annotations.Nullable;
 import java.util.Map;
@@ -180,20 +178,14 @@ public class OffhandCooldownTracker {
     applyCooldown(player, Math.round(cooldownTime / attackSpeed));
   }
 
-  /** Swings the entities hand without resetting cooldown */
+  /**
+   * Swings the entities hand without resetting cooldown.
+   * 26.3: the swing state is private ({@code LivingEntity#getCurrentSwing()}), so this is vanilla's {@code swing}: it starts under the same
+   * condition as before (not swinging, or past half the swing) and sends {@code ClientboundSwingAnimationPacket}, whose client handler
+   * swings without touching the attack cooldown. Unlike before, the held item's {@code onEntitySwing} hook may cancel it.
+   */
   public static void swingHand(LivingEntity entity, InteractionHand hand, boolean updateSelf) {
-    if (!entity.swinging || entity.swingTime >= entity.getCurrentSwingDuration() / 2 || entity.swingTime < 0) {
-      entity.swingTime = -1;
-      entity.swinging = true;
-      entity.swingingArm = hand;
-      if (!entity.level().isClientSide()) {
-        SwingArmPacket packet = new SwingArmPacket(entity, hand);
-        if (updateSelf) {
-          MantleNetwork.INSTANCE.sendToTrackingAndSelf(packet, entity);
-        } else {
-          MantleNetwork.INSTANCE.sendToTracking(packet, entity);
-        }
-      }
-    }
+    // the held item's attack animation: 26.3 split the item's swing_animation into attack_animation and interact_animation (same value after the fix)
+    entity.swing(hand, entity.getItemInHand(hand).getAttackAnimation(), updateSelf);
   }
 }

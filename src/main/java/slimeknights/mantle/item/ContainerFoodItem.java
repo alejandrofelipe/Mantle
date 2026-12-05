@@ -1,5 +1,6 @@
 package slimeknights.mantle.item;
 
+import net.minecraft.util.Prediction;
 import lombok.Getter;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.network.chat.Component;
@@ -91,7 +92,7 @@ public class ContainerFoodItem extends Item {
       }
       if (player != null) {
         if (!player.getInventory().add(container)) {
-          player.drop(container, false);
+          player.drop(container, false, Prediction.PREDICTED);
         }
       }
     }

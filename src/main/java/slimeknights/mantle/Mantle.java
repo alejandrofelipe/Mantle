@@ -99,7 +99,8 @@ public class Mantle {
 
     // config (was ModLoadingContext in Forge; now registered on the mod container)
     container.registerConfig(ModConfig.Type.CLIENT, Config.CLIENT_SPEC);
-    container.registerConfig(ModConfig.Type.SERVER, Config.SERVER_SPEC);
+    // 26.3: SERVER is now SYNCED, so the file is mantle-synced.toml (mantle-server.toml is no longer read)
+    container.registerConfig(ModConfig.Type.SYNCED, Config.SERVER_SPEC);
 
     FluidContainerTransferManager.INSTANCE.init();
     MantleTags.init();
@@ -252,7 +253,7 @@ public class Mantle {
   /** Server-side data providers (tags, fluid-container transfers). ExistingFileHelper was removed in 1.21.4. */
   private void gatherDataServer(final GatherDataEvent.Server event) {
     PackOutput packOutput = event.getGenerator().getPackOutput();
-    CompletableFuture<HolderLookup.Provider> lookupProvider = event.getLookupProvider();
+    CompletableFuture<HolderLookup.Provider> lookupProvider = event.getWorldLookupProvider();
     event.addProvider(new MantleBlockTagProvider(packOutput, lookupProvider));
     event.addProvider(new MantleFluidTagProvider(packOutput, lookupProvider));
     event.addProvider(new MantleMenuTagProvider(packOutput, lookupProvider));

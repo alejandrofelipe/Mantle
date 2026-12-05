@@ -12,6 +12,8 @@
 # gui.screen(), #setScreen -> gui.setScreen, #getMainRenderTarget -> gameRenderer.mainRenderTarget) for 'moved' lines.
 # 0.5a follow-ups: a DYED_ collection (Items.<COLOR>_TERRACOTTA -> Items.DYED_TERRACOTTA.pick), an incomplete copper family
 # (COPPER_BARS was already a CopperItems record: warning, no rule) and a weak moved field (Pond.CODEC -> Serializers.CODEC).
+# M9 (26.3) additions: wrong desc-unique pairings an overrides '-' line must reject, a field (Mob.swingTime ->
+# damageCooldownTime) and a method of a nested class (Behaviour$StateBase.blocksMotion -> isLightPermeable).
 
 $FixColors = 'WHITE', 'ORANGE', 'MAGENTA', 'LIGHT_BLUE', 'YELLOW', 'LIME', 'PINK', 'GRAY', 'LIGHT_GRAY', 'CYAN', 'PURPLE', 'BLUE', 'BROWN', 'GREEN', 'RED', 'BLACK'
 $FixCopper = 'COPPER_BLOCK', 'EXPOSED_COPPER', 'WEATHERED_COPPER', 'OXIDIZED_COPPER', 'WAXED_COPPER_BLOCK', 'WAXED_EXPOSED_COPPER', 'WAXED_WEATHERED_COPPER', 'WAXED_OXIDIZED_COPPER'
@@ -53,6 +55,8 @@ public abstract class Screen implements Renderable {
 '@
   'net/minecraft/fix/Other.java'              = 'package net.minecraft.fix; public class Other { public void drawString(String s, int x) {} }'
   'net/minecraft/fix/Unrelated.java'          = 'package net.minecraft.fix; public class Unrelated { public void paint() {} }'
+  'net/minecraft/fix/Mob.java'                = 'package net.minecraft.fix; public class Mob { public int swingTime; public int health; }'
+  'net/minecraft/fix/Behaviour.java'          = 'package net.minecraft.fix; public class Behaviour { public static class StateBase { public boolean blocksMotion() { return true; } public boolean isAir() { return false; } } }'
   'net/minecraft/fix/Types.java'              = 'package net.minecraft.fix; public class Types { public static String cutout(String t) { return t; } public static String cutoutNoCull(String t) { return t; } public static String decal(String t) { return t; } public static String cutoutAlt(String t) { return t; } }'
   'net/minecraft/fix/a/Thing.java'           = 'package net.minecraft.fix.a; public class Thing { public int size() { return 0; } public String name() { return ""; } public void tick() {} }'
   'net/minecraft/fix/a/Gone.java'             = 'package net.minecraft.fix.a; public class Gone { public void x() {} }'
@@ -124,7 +128,9 @@ public abstract class Screen implements Renderable {
 '@
   'net/minecraft/fix/Other.java'                      = 'package net.minecraft.fix; public class Other { public void drawString(String s, int x) {} }'
   'net/minecraft/fix/Unrelated.java'                  = 'package net.minecraft.fix; public class Unrelated { public void paint() {} }'
-  'net/minecraft/fix/Types.java'                      = 'package net.minecraft.fix; public class Types { public static String cutoutCull(String t) { return t; } public static String cutout(String t) { return t; } }'
+  'net/minecraft/fix/Mob.java'                        = 'package net.minecraft.fix; public class Mob { public int damageCooldownTime; public int health; }'
+  'net/minecraft/fix/Behaviour.java'                  = 'package net.minecraft.fix; public class Behaviour { public static class StateBase { public boolean isLightPermeable() { return true; } public boolean isAir() { return false; } } }'
+  'net/minecraft/fix/Types.java'                   = 'package net.minecraft.fix; public class Types { public static String cutoutCull(String t) { return t; } public static String cutout(String t) { return t; } }'
   'net/minecraft/fix/b/Thing.java'                    = 'package net.minecraft.fix.b; public class Thing { public int size() { return 0; } public String name() { return ""; } public void tick() {} }'
   'net/minecraft/fix/b/Replacement.java'              = 'package net.minecraft.fix.b; public class Replacement { public void y(int a) {} }'
   'net/minecraft/fix/cuboid/CuboidModelElement.java'  = @'

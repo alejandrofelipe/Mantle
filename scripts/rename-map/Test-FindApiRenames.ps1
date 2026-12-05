@@ -53,6 +53,8 @@ try {
     'method net.minecraft.fix.Types cutoutNoCull (Ljava/lang/String;)Ljava/lang/String; cutout'
     'method net.minecraft.fix.Types cutout (Ljava/lang/String;)Ljava/lang/String; cutoutCull'
     'method net.minecraft.fix.Types decal (Ljava/lang/String;)Ljava/lang/String; -'
+    'field net.minecraft.fix.Mob swingTime * -'
+    'method net.minecraft.fix.Behaviour$StateBase blocksMotion ()Z -'
     'moved net.minecraft.fix.Minecraft screen gui.screen()'
     'moved net.minecraft.fix.Minecraft setScreen gui.setScreen'
     'moved net.minecraft.fix.Minecraft tick gui.tick'
@@ -92,6 +94,15 @@ try {
   # cutoutAlt (gone, not forced) has the descriptor of the forced swap target cutoutCull: the reservation keeps the two apart
   Assert-Case 'forced target reserved: a gone member with its descriptor is not paired with it' ($members -notmatch "`tcutoutAlt`t") $members
   Assert-Case 'gone member left without candidates after the reservation is removed' ($removed -match "(?m)^method`tnet/minecraft/fix/Types`tcutoutAlt\(Ljava/lang/String;\)Ljava/lang/String;\r?$") $removed
+  # M9 S12: wrong desc-unique pairings (26.3 LivingEntity#swingTime -> damageCooldownTime, BlockStateBase#blocksMotion ->
+  # isLightPermeable) rejected with '-'; the control run without overrides shows the fixture really pairs them
+  Assert-Case "forced removal (-) of a field: no row (swingTime not paired with damageCooldownTime)" ($members -notmatch "`tswingTime`t" -and $members -notmatch "`tdamageCooldownTime`t") $members
+  Assert-Case "forced removal (-) of a nested class's method: no row (blocksMotion not paired with isLightPermeable)" ($members -notmatch "`tblocksMotion`t" -and $members -notmatch "`tisLightPermeable`t") $members
+  Assert-Case 'forced field and nested method removals listed in removed.tsv' ($removed -match "(?m)^field`tnet/minecraft/fix/Mob`tswingTime`tforced\r?$" -and $removed -match "(?m)^method`tnet/minecraft/fix/Behaviour\`$StateBase`tblocksMotion\(\)Z`tforced\r?$") $removed
+  $ctl = Join-Path $tmp 'out-no-overrides'
+  $null = & pwsh -NoProfile -File $tool -OldJar $oldJar -NewJar $newJar -Out $ctl 2>&1
+  $ctlMembers = Get-Content (Join-Path $ctl 'members.tsv') -Raw
+  Assert-Case 'control: without the overrides both wrong pairs are produced (desc-unique)' ($ctlMembers -match "field`tnet/minecraft/fix/Mob`tnet/minecraft/fix/Mob`tswingTime`tdamageCooldownTime`tI`tI`t0`tdesc-unique" -and $ctlMembers -match "method`tnet/minecraft/fix/Behaviour\`$StateBase`tnet/minecraft/fix/Behaviour\`$StateBase`tblocksMotion`tisLightPermeable`t\(\)Z`t\(\)Z`t0`tdesc-unique") $ctlMembers
 
   Assert-Case 'map: class rules use $ for nested and dotted packages' ($map -match '(?m)^class net\.minecraft\.fix\.Graphics net\.minecraft\.fix\.GraphicsExtractor$') $map
   Assert-Case 'map: implied nested rule omitted' ($map -notmatch 'Graphics\$Pose') $map

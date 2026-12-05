@@ -19,7 +19,6 @@ import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
 import slimeknights.mantle.client.render.RenderTargetCapture;
 
-import java.lang.reflect.Field;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.ExecutionException;
@@ -59,6 +58,8 @@ public record UiTestContext(Minecraft mc) {
     } else {
       mc.gui.setScreen(screen);
     }
+    // 26.3: Gui#setScreen reads the OS cursor (MouseHandler#resyncMousePosition); keep the position the suite set
+    UiTestInput.reapplyMouse(mc);
   }
 
   /** Hides or shows the in-game HUD (F1). 26.2: {@code Options#hideGui} became {@code Hud#isHidden()}, which only has a toggle */
@@ -122,7 +123,7 @@ public record UiTestContext(Minecraft mc) {
     UUID id = player().getUUID();
     runOnServer(() -> {
       ServerPlayer player = Objects.requireNonNull(serverLevel().getServer().getPlayerList().getPlayer(id), "uitest: no server player");
-      player.getInventory().clearOrCountMatchingItems(stack -> true, -1, player.inventoryMenu.getCraftSlots());
+      player.getInventory().clearOrCountMatchingItems(stack -> true, false, -1, player.inventoryMenu.getCraftSlots());
       player.containerMenu.broadcastChanges();
       player.inventoryMenu.slotsChanged(player.getInventory());
     });
@@ -143,7 +144,7 @@ public record UiTestContext(Minecraft mc) {
   /**
    * Moves the GUI mouse position to the top left corner of the window. Screens open with the cursor centered, where it
    * shows hover tooltips over whatever sits in the middle of the capture. Sets the handler's position directly rather than
-   * moving the OS cursor, which GLFW ignores while the window is unfocused.
+   * moving the OS cursor, which would move the user's cursor.
    */
   public void parkMouse() {
     setMouse(0, 0);
@@ -176,28 +177,10 @@ public record UiTestContext(Minecraft mc) {
     setMouse(window.getScreenWidth() / 2.0, window.getScreenHeight() / 2.0);
   }
 
+  /** Sets the {@link MouseHandler} position and pins it, so vanilla reading the OS cursor does not move it ({@link UiTestInput#reapplyMouse}) */
   private void setMouse(double x, double y) {
-    try {
-      MouseFields.X.setDouble(mc.mouseHandler, x);
-      MouseFields.Y.setDouble(mc.mouseHandler, y);
-    } catch (IllegalAccessException e) {
-      throw new IllegalStateException("uitest: failed to move the mouse", e);
-    }
-  }
-
-  /** {@link MouseHandler} position fields, resolved once on first use (scenarios may park the mouse every tick). */
-  private static final class MouseFields {
-    private static final Field X = field("xpos");
-    private static final Field Y = field("ypos");
-
-    private static Field field(String name) {
-      try {
-        Field field = MouseHandler.class.getDeclaredField(name);
-        field.setAccessible(true);
-        return field;
-      } catch (ReflectiveOperationException e) {
-        throw new IllegalStateException("uitest: MouseHandler has no field " + name, e);
-      }
-    }
+    UiTestInput.setDouble(UiTestInput.MOUSE_X, mc.mouseHandler, x);
+    UiTestInput.setDouble(UiTestInput.MOUSE_Y, mc.mouseHandler, y);
+    UiTestInput.pinMouse(x, y);
   }
 }

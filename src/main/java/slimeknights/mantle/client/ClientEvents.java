@@ -90,7 +90,12 @@ public class ClientEvents {
   private static List<Component> pendingGaugeTooltip;
 
   /** Called on construct to initiatlize things that need early entry */
-  public static void onConstruct() {}
+  public static void onConstruct() {
+    // uitest: mods are constructed before the game creates and shows its window, the last chance to keep it from taking the focus
+    if (UiTestScenarios.isActive()) {
+      UiTestWindow.keepFromTakingFocus();
+    }
+  }
 
   @SuppressWarnings("ConstantConditions")
   @SubscribeEvent
@@ -107,14 +112,6 @@ public class ClientEvents {
   static void registerPictureInPictureRenderers(RegisterPictureInPictureRenderersEvent event) {
     // 1.21.8: 3D content in GUIs is rendered to a texture by a picture-in-picture renderer
     event.register(StructureRenderState.class, StructurePiPRenderer::new);
-  }
-
-  /** uitest: ClientHooks#initClientHooks fires this right before vanilla shows the hidden window, the last chance to keep it from taking the focus */
-  @SubscribeEvent
-  static void keepUiTestWindowUnfocused(AddClientReloadListenersEvent event) {
-    if (UiTestScenarios.isActive()) {
-      UiTestWindow.keepFromTakingFocus(Minecraft.getInstance().getWindow());
-    }
   }
 
   @SubscribeEvent
@@ -326,6 +323,6 @@ public class ClientEvents {
     int x = graphics.guiWidth() / 2;
     int y = graphics.guiHeight() / 2;
     graphics.nextStratum();
-    graphics.tooltip(font, ClientHooks.gatherTooltipComponents(ItemStack.EMPTY, tooltip, x, graphics.guiWidth(), graphics.guiHeight(), font), x, y, DefaultTooltipPositioner.INSTANCE, null);
+    graphics.tooltip(font, ClientHooks.gatherTooltipComponents(ItemStack.EMPTY, tooltip, x, graphics.guiWidth(), graphics.guiHeight(), font), x, y, DefaultTooltipPositioner.INSTANCE, null, false);
   }
 }

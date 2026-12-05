@@ -230,7 +230,7 @@ public class UiTestSuite {
     }
     Mantle.logger.info("uitest: graphics backend {}", backend);
     // the window must not have taken the focus when shown, so the user can keep working in another window
-    String focus = UiTestWindow.focusProblem(mc.getWindow().handle());
+    String focus = UiTestWindow.focusProblem();
     if (focus != null) {
       problems.add(focus);
     }

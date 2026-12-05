@@ -1,57 +1,58 @@
 package slimeknights.mantle.client.uitest;
 
-import com.mojang.blaze3d.platform.Window;
+import net.minecraft.client.Minecraft;
 import org.jspecify.annotations.Nullable;
-import org.lwjgl.glfw.GLFW;
+import org.lwjgl.sdl.SDLHints;
 import slimeknights.mantle.Mantle;
 
 /**
- * Keeps the uitest window from taking the focus, so the suite can run while the user works in another window. Vanilla creates the window
- * hidden ({@code GLFW_VISIBLE} false in {@code Window#createGlfwWindow}) and shows it with {@code glfwShowWindow} near the end of the
- * {@code Minecraft} constructor; GLFW then focuses it unless its {@code GLFW_FOCUS_ON_SHOW} attribute is false (on Windows the window itself is
- * shown with {@code SW_SHOWNA}, which does not activate it). The attribute is set on the hidden window from
- * {@code AddClientReloadListenersEvent}, which {@code ClientHooks#initClientHooks} fires right before that show: no mixin needed, and
- * {@code glfwDefaultWindowHints} before the window creation would reset a creation hint set from mod code anyway.
+ * Keeps the uitest window from taking the focus, so the suite can run while the user works in another window.
+ * 26.3 (SDL3): the game creates its window hidden ({@code SDL_WINDOW_HIDDEN} in {@code Window#createWindow}) and NeoForge shows it with
+ * {@code SDL_ShowWindow} right after creating it ({@code EarlyWindowHandoff#completeWindowHandoff}, in the {@code Minecraft} constructor). SDL
+ * activates a window it shows unless the hint {@code SDL_HINT_WINDOW_ACTIVATE_WHEN_SHOWN} is {@code "0"}. Hints are global and may be set before
+ * the window exists, so the mod constructor sets it ({@code ClientHooks} events all fire after the show); no mixin needed.
  * <p>
- * This only works for a window vanilla creates: FML's early loading window is created and shown before any mod code runs, and the game
- * takes it over, so uitest runs go without it ({@code earlyWindowControl = false}, set by the Gradle task).
+ * This only works for a window the game creates: FML's early loading window is created and shown before any mod code runs, and the game takes it
+ * over, so uitest runs go without it ({@code earlyWindowControl = false}, set by the Gradle task).
  */
 public final class UiTestWindow {
-  /** Whether the window was still hidden when the attribute was set, null if it was never set */
-  private static @Nullable Boolean setWhileHidden = null;
+  /** Value of the hint that keeps a shown window inactive */
+  private static final String NOT_ACTIVATED = "0";
+  /** Whether there was no game window yet when the hint was set, null if it was never set */
+  private static @Nullable Boolean setBeforeWindow = null;
 
   private UiTestWindow() {}
 
-  /** Turns {@code GLFW_FOCUS_ON_SHOW} off on the window, to call before vanilla shows it */
-  public static void keepFromTakingFocus(Window window) {
-    long handle = window.handle();
-    boolean hidden = GLFW.glfwGetWindowAttrib(handle, GLFW.GLFW_VISIBLE) == GLFW.GLFW_FALSE;
-    GLFW.glfwSetWindowAttrib(handle, GLFW.GLFW_FOCUS_ON_SHOW, GLFW.GLFW_FALSE);
-    if (setWhileHidden == null) {
-      setWhileHidden = hidden;
+  /** Sets {@code SDL_HINT_WINDOW_ACTIVATE_WHEN_SHOWN} to {@code "0"}, to call before the game shows its window (mod construction) */
+  public static void keepFromTakingFocus() {
+    boolean beforeWindow = Minecraft.getInstance() == null;
+    boolean set = SDLHints.SDL_SetHint(SDLHints.SDL_HINT_WINDOW_ACTIVATE_WHEN_SHOWN, NOT_ACTIVATED);
+    if (setBeforeWindow == null) {
+      setBeforeWindow = beforeWindow;
     }
-    Mantle.logger.info("uitest: window will not take the focus when shown (GLFW_FOCUS_ON_SHOW off, window {})", hidden ? "still hidden" : "already shown");
+    Mantle.logger.info("uitest: window will not take the focus when shown (SDL_HINT_WINDOW_ACTIVATE_WHEN_SHOWN=0 {}, {})",
+                       set ? "set" : "NOT set", beforeWindow ? "before the window exists" : "window already created");
   }
 
   /** Problem with the window's focus behaviour for the setup check, null if none */
-  static @Nullable String focusProblem(long handle) {
-    return focusProblem(GLFW.glfwGetWindowAttrib(handle, GLFW.GLFW_FOCUS_ON_SHOW), setWhileHidden);
+  static @Nullable String focusProblem() {
+    return focusProblem(SDLHints.SDL_GetHint(SDLHints.SDL_HINT_WINDOW_ACTIVATE_WHEN_SHOWN), setBeforeWindow);
   }
 
   /**
    * Problem with the window's focus behaviour, null if none.
-   * @param focusOnShow     {@code glfwGetWindowAttrib(window, GLFW_FOCUS_ON_SHOW)}
-   * @param setWhileHidden  whether {@link #keepFromTakingFocus} ran while the window was hidden, null if it never ran
+   * @param hint             {@code SDL_GetHint(SDL_HINT_WINDOW_ACTIVATE_WHEN_SHOWN)}
+   * @param setBeforeWindow  whether {@link #keepFromTakingFocus} ran before the game window existed, null if it never ran
    */
-  static @Nullable String focusProblem(int focusOnShow, @Nullable Boolean setWhileHidden) {
-    if (setWhileHidden == null) {
-      return "the window's GLFW_FOCUS_ON_SHOW was never turned off, it took the focus when shown";
+  static @Nullable String focusProblem(@Nullable String hint, @Nullable Boolean setBeforeWindow) {
+    if (setBeforeWindow == null) {
+      return "SDL_HINT_WINDOW_ACTIVATE_WHEN_SHOWN was never set, the window took the focus when shown";
     }
-    if (!setWhileHidden) {
-      return "GLFW_FOCUS_ON_SHOW was turned off after the window was shown (early loading window on?), it already took the focus";
+    if (!setBeforeWindow) {
+      return "SDL_HINT_WINDOW_ACTIVATE_WHEN_SHOWN was set after the game window was created (early loading window on?), it already took the focus";
     }
-    if (focusOnShow != GLFW.GLFW_FALSE) {
-      return "the window's GLFW_FOCUS_ON_SHOW is " + focusOnShow + ", expected GLFW_FALSE";
+    if (!NOT_ACTIVATED.equals(hint)) {
+      return "SDL_HINT_WINDOW_ACTIVATE_WHEN_SHOWN is " + hint + ", expected " + NOT_ACTIVATED;
     }
     return null;
   }

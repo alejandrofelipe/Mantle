@@ -143,7 +143,7 @@ final class UiTestBaseline {
         player.fishing.discard();
       }
       player.removeAllEffects();
-      player.getInventory().clearOrCountMatchingItems(stack -> true, -1, player.inventoryMenu.getCraftSlots());
+      player.getInventory().clearOrCountMatchingItems(stack -> true, false, -1, player.inventoryMenu.getCraftSlots());
       // every slot, not only the changed ones: the client can hold a stack the server never tracked as sent. Closing a menu puts its grid back with
       // Inventory#placeItemBackInInventory, which sends the slot straight to the client, past the menu's sent-slot cache; a server clear right
       // after it then matches that cache and is never sent (jei_tool_inventory_transfer left 2 planks in the client's hotbar slot 1)

@@ -33,18 +33,20 @@ import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.common.NeoForge;
 import org.jspecify.annotations.Nullable;
-import org.lwjgl.glfw.GLFW;
-import org.lwjgl.glfw.GLFWCharCallback;
-import org.lwjgl.glfw.GLFWCursorPosCallback;
-import org.lwjgl.glfw.GLFWKeyCallback;
-import org.lwjgl.glfw.GLFWMouseButtonCallback;
-import org.lwjgl.glfw.GLFWScrollCallback;
-import org.lwjgl.glfw.GLFWWindowFocusCallback;
+import org.lwjgl.sdl.SDLEvents;
+import org.lwjgl.sdl.SDLMouse;
+import org.lwjgl.sdl.SDLProperties;
+import org.lwjgl.sdl.SDLVideo;
+import org.lwjgl.system.MemoryStack;
+import org.lwjgl.system.Platform;
+import org.lwjgl.system.windows.User32;
 import slimeknights.mantle.Mantle;
 import slimeknights.mantle.client.render.RenderTargetCapture;
 
 import java.io.File;
 import java.io.IOException;
+import java.nio.FloatBuffer;
+import java.nio.IntBuffer;
 import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.List;
@@ -62,12 +64,15 @@ final class UiTestSelfChecks {
   private UiTestSelfChecks() {}
 
   /**
-   * Feeds fake OS events through the GLFW callbacks installed on the window, the entry point of real OS input: a typed character into a
-   * focused edit box, then a focus gain, cursor moves, a left click, a scroll and the W and E keys in the world. While the suite isolates
-   * input ({@link UiTestInput}), none of them may reach the game: the edit box only holds the character typed into the screen directly
-   * (control), the parked mouse stays put, no screen opens (E is the inventory key), the player neither moves (W) nor turns, the hotbar
-   * slot is kept (scroll), and the cursor is not grabbed although {@code setScreen(null)} ran after the focus gain (vanilla grabs it there
-   * when the window is focused).
+   * Real OS input must not reach the game while the suite isolates it ({@link UiTestInput}). 26.3 (SDL3): window messages are posted to the game
+   * window (Windows), the path of real OS input through SDL's window procedure: cursor moves, a left click, a scroll and the W and E keys in the
+   * world. None may reach the game: the parked mouse stays put, no screen opens (E is the inventory key), the player neither moves (W) nor turns,
+   * the hotbar slot is kept (scroll). Events pushed with {@code SDL_PushEvent} would not do: SDL delivers them whatever the event state.
+   * Text and focus events cannot be posted to an unfocused window (SDL sends them only for the window with the keyboard focus, measured), so for
+   * those, and on other platforms for all, the check is that every isolated event type is off in SDL ({@code SDL_EventEnabled}), the state
+   * SDL's own senders check before queueing. Also: the edit box holds only the character typed into the screen directly (control), the cursor is
+   * not grabbed after {@code setScreen(null)} (vanilla grabs it there when the window is focused), and opening and closing a screen keeps the
+   * parked mouse although vanilla reads the OS cursor there ({@code MouseHandler#resyncMousePosition}; control: the OS cursor is elsewhere).
    */
   static final class InputIsolationScenario implements UiTestScenario {
     private static final double PARK_X = 37, PARK_Y = 23;
@@ -75,8 +80,7 @@ final class UiTestSelfChecks {
     private float yRot, xRot;
     private Vec3 position = Vec3.ZERO;
     private int slot;
-    private List<String> grabbedOnOpen = List.of();
-    private List<String> typedOnOpen = List.of();
+    private List<String> problemsOnOpen = List.of();
 
     @Override
     public Identifier id() {
@@ -90,13 +94,10 @@ final class UiTestSelfChecks {
 
     @Override
     public void prepare(UiTestContext ctx) {
-      // vanilla types characters only into a screen (KeyboardHandler#charTyped): a focused edit box, given one character directly as control
+      // vanilla types characters only into a screen (KeyboardHandler#textInput): a focused edit box, given one character directly as control
       TextScreen screen = new TextScreen();
       ctx.setScreen(screen);
       screen.charTyped(new CharacterEvent(CONTROL_CHAR));
-      long window = ctx.mc().getWindow().handle();
-      // vanilla's callback defers to the client thread (Minecraft#execute), so the box is read in open()
-      charCallback(window).invoke(window, 'e');
     }
 
     @Override
@@ -110,41 +111,54 @@ final class UiTestSelfChecks {
       if (!(ctx.screen() instanceof TextScreen screen)) {
         throw new IllegalStateException("expected the edit box screen, found " + ctx.screen());
       }
+      List<String> problems = new ArrayList<>();
       String typed = screen.box.getValue();
-      if (typed.isEmpty()) {
-        throw new IllegalStateException("control: the edit box took no character typed into the screen, so the OS character check proves nothing");
+      if (!typed.equals(String.valueOf(CONTROL_CHAR))) {
+        throw new IllegalStateException("control: the edit box holds '" + typed + "', expected the character typed into the screen '" + CONTROL_CHAR + "'");
       }
-      typedOnOpen = typed.equals(String.valueOf(CONTROL_CHAR)) ? List.of() : List.of("a typed character reached the edit box: '" + typed + "'");
-      long window = mc.getWindow().handle();
-      // vanilla grabs the cursor on setScreen(null) and on a click in the world, but only while the window is focused
-      focusCallback(window).invoke(window, true);
       ctx.setScreen(null);
       // checked right away too: the E key below would open the inventory, which releases a grabbed cursor again
-      grabbedOnOpen = cursorProblems(mc);
+      cursorProblems(mc).forEach(problem -> problems.add(problem + " after setScreen(null)"));
       ctx.moveMouse(PARK_X, PARK_Y);
       mouseX = mc.mouseHandler.xpos();
       mouseY = mc.mouseHandler.ypos();
+      // vanilla reads the OS cursor when a screen opens or closes; control: it is not on the parked position, else that proves nothing
+      double[] os = osCursor(mc);
+      if (Math.abs(os[0] - mouseX) < 1 && Math.abs(os[1] - mouseY) < 1) {
+        throw new IllegalStateException("control: the OS cursor is on the parked position " + mouseX + ", " + mouseY + ", move it and rerun");
+      }
+      ctx.setScreen(new TextScreen());
+      ctx.setScreen(null);
+      if (mc.mouseHandler.xpos() != mouseX || mc.mouseHandler.ypos() != mouseY) {
+        problems.add("opening and closing a screen moved the mouse from " + mouseX + ", " + mouseY + " to " + mc.mouseHandler.xpos() + ", " + mc.mouseHandler.ypos()
+                     + " (OS cursor " + os[0] + ", " + os[1] + ")");
+      }
+      problemsOnOpen = problems;
       LocalPlayer player = ctx.player();
       yRot = player.getYRot();
       xRot = player.getXRot();
       position = player.position();
       slot = player.getInventory().getSelectedSlot();
 
-      GLFWCursorPosCallback move = cursorCallback(window);
-      move.invoke(window, mouseX + 300, mouseY + 200);
-      move.invoke(window, mouseX + 500, mouseY + 350);
-      mouseButtonCallback(window).invoke(window, GLFW.GLFW_MOUSE_BUTTON_LEFT, GLFW.GLFW_PRESS, 0);
-      scrollCallback(window).invoke(window, 0, -3);
-      GLFWKeyCallback key = keyCallback(window);
-      key.invoke(window, GLFW.GLFW_KEY_W, GLFW.glfwGetKeyScancode(GLFW.GLFW_KEY_W), GLFW.GLFW_PRESS, 0);
-      key.invoke(window, GLFW.GLFW_KEY_E, GLFW.glfwGetKeyScancode(GLFW.GLFW_KEY_E), GLFW.GLFW_PRESS, 0);
+      if (OsInput.supported()) {
+        long window = mc.getWindow().handle();
+        int x = (int) mouseX, y = (int) mouseY;
+        OsInput.mouseMove(window, x + 300, y + 200);
+        OsInput.mouseMove(window, x + 500, y + 350);
+        OsInput.leftButton(window, x + 500, y + 350, true);
+        OsInput.wheel(window, -3);
+        OsInput.key(window, OsInput.KEY_W, true);
+        OsInput.key(window, OsInput.KEY_E, true);
+      } else {
+        Mantle.logger.warn("uitest: {} posts no OS input on this platform, only the SDL event states are checked", id());
+      }
     }
 
     @Override
     public void close(UiTestContext ctx) {
       Minecraft mc = ctx.mc();
       LocalPlayer player = ctx.player();
-      List<String> problems = new ArrayList<>();
+      List<String> problems = new ArrayList<>(problemsOnOpen);
       if (ctx.screen() != null) {
         problems.add("a screen opened: " + ctx.screen().getClass().getSimpleName());
       }
@@ -163,38 +177,104 @@ final class UiTestSelfChecks {
       if (mc.options.keyUp.isDown() || mc.options.keyAttack.isDown()) {
         problems.add("a key mapping is down (forward " + mc.options.keyUp.isDown() + ", attack " + mc.options.keyAttack.isDown() + ")");
       }
-      problems.addAll(typedOnOpen);
-      grabbedOnOpen.forEach(problem -> problems.add(problem + " after setScreen(null) on a focused window"));
+      if (mc.getWindow().isFocused()) {
+        problems.add("the game sees a focused window");
+      }
+      for (int type : UiTestInput.ISOLATED_EVENTS) {
+        if (SDLEvents.SDL_EventEnabled(type)) {
+          problems.add(String.format(Locale.ROOT, "SDL event type 0x%X is on", type));
+        }
+      }
       problems.addAll(cursorProblems(mc));
       if (!problems.isEmpty()) {
         throw new IllegalStateException("OS input reached the game: " + String.join("; ", problems));
       }
     }
 
-    /** The cursor must stay free and visible: not grabbed by the mouse handler, normal GLFW cursor mode */
+    /** The cursor must stay free and visible: not grabbed by the mouse handler, no relative mouse mode */
     private static List<String> cursorProblems(Minecraft mc) {
       List<String> problems = new ArrayList<>();
       if (mc.mouseHandler.isMouseGrabbed()) {
         problems.add("the mouse handler grabbed the cursor");
       }
-      int mode = GLFW.glfwGetInputMode(mc.getWindow().handle(), GLFW.GLFW_CURSOR);
-      if (mode != GLFW.GLFW_CURSOR_NORMAL) {
-        problems.add("the cursor input mode is " + mode + ", not normal");
+      if (SDLMouse.SDL_GetWindowRelativeMouseMode(mc.getWindow().handle())) {
+        problems.add("the window is in relative mouse mode");
       }
       return problems;
     }
 
+    /** The OS cursor relative to the window, as {@code MouseHandler#resyncMousePosition} reads it */
+    private static double[] osCursor(Minecraft mc) {
+      try (MemoryStack stack = MemoryStack.stackPush()) {
+        FloatBuffer x = stack.mallocFloat(1), y = stack.mallocFloat(1);
+        IntBuffer windowX = stack.mallocInt(1), windowY = stack.mallocInt(1);
+        SDLMouse.SDL_GetGlobalMouseState(x, y);
+        SDLVideo.SDL_GetWindowPosition(mc.getWindow().handle(), windowX, windowY);
+        return new double[] {x.get(0) - windowX.get(0), y.get(0) - windowY.get(0)};
+      }
+    }
+
     @Override
     public void cleanup(UiTestContext ctx) {
-      Minecraft mc = ctx.mc();
-      long window = mc.getWindow().handle();
-      // release what was pressed, then report the real focus again
-      mouseButtonCallback(window).invoke(window, GLFW.GLFW_MOUSE_BUTTON_LEFT, GLFW.GLFW_RELEASE, 0);
-      GLFWKeyCallback key = keyCallback(window);
-      key.invoke(window, GLFW.GLFW_KEY_W, GLFW.glfwGetKeyScancode(GLFW.GLFW_KEY_W), GLFW.GLFW_RELEASE, 0);
-      key.invoke(window, GLFW.GLFW_KEY_E, GLFW.glfwGetKeyScancode(GLFW.GLFW_KEY_E), GLFW.GLFW_RELEASE, 0);
-      focusCallback(window).invoke(window, GLFW.glfwGetWindowAttrib(window, GLFW.GLFW_FOCUSED) == GLFW.GLFW_TRUE);
+      // release what was pressed, so SDL's key and button state is clean again
+      if (OsInput.supported()) {
+        long window = ctx.mc().getWindow().handle();
+        OsInput.leftButton(window, (int) mouseX + 500, (int) mouseY + 350, false);
+        OsInput.key(window, OsInput.KEY_W, false);
+        OsInput.key(window, OsInput.KEY_E, false);
+      }
       ctx.setScreen(null);
+    }
+  }
+
+  /**
+   * Real OS input for {@link InputIsolationScenario}: window messages posted to the game window, which SDL's window procedure turns into input
+   * events as for a real keyboard and mouse. Windows only.
+   */
+  private static final class OsInput {
+    /** Virtual key and set 1 scan code of the physical W and E keys (vanilla binds physical keys: forward and inventory) */
+    static final int[] KEY_W = {0x57, 0x11}, KEY_E = {0x45, 0x12};
+    private static final int WM_KEYDOWN = 0x0100, WM_KEYUP = 0x0101, WM_MOUSEMOVE = 0x0200, WM_LBUTTONDOWN = 0x0201, WM_LBUTTONUP = 0x0202, WM_MOUSEWHEEL = 0x020A;
+    private static final int WHEEL_DELTA = 120;
+
+    static boolean supported() {
+      return Platform.get() == Platform.WINDOWS;
+    }
+
+    private static long hwnd(long window) {
+      long hwnd = SDLProperties.SDL_GetPointerProperty(SDLVideo.SDL_GetWindowProperties(window), SDLVideo.SDL_PROP_WINDOW_WIN32_HWND_POINTER, 0);
+      if (hwnd == 0) {
+        throw new IllegalStateException("uitest: no Win32 window handle for the game window");
+      }
+      return hwnd;
+    }
+
+    private static void post(long window, int message, long wParam, long lParam) {
+      if (!User32.PostMessage(null, hwnd(window), message, wParam, lParam)) {
+        throw new IllegalStateException("uitest: PostMessage 0x" + Integer.toHexString(message) + " failed");
+      }
+    }
+
+    private static long point(int x, int y) {
+      return ((long) (y & 0xFFFF) << 16) | (x & 0xFFFF);
+    }
+
+    static void mouseMove(long window, int x, int y) {
+      post(window, WM_MOUSEMOVE, 0, point(x, y));
+    }
+
+    static void leftButton(long window, int x, int y, boolean down) {
+      post(window, down ? WM_LBUTTONDOWN : WM_LBUTTONUP, down ? 1 : 0, point(x, y));
+    }
+
+    /** Scrolls by whole notches, negative is down */
+    static void wheel(long window, int notches) {
+      post(window, WM_MOUSEWHEEL, ((long) ((notches * WHEEL_DELTA) & 0xFFFF)) << 16, point(0, 0));
+    }
+
+    static void key(long window, int[] key, boolean down) {
+      long lParam = 1 | ((long) key[1] << 16) | (down ? 0 : (3L << 30));
+      post(window, down ? WM_KEYDOWN : WM_KEYUP, key[0], lParam);
     }
   }
 
@@ -252,7 +332,7 @@ final class UiTestSelfChecks {
                                           + " (first at " + wrong[1] + ", " + wrong[2] + ": #" + Integer.toHexString(wrong[3]) + "): the progress display is on the captured frame");
         }
       }
-      String title = GLFW.glfwGetWindowTitle(ctx.mc().getWindow().handle());
+      String title = SDLVideo.SDL_GetWindowTitle(ctx.mc().getWindow().handle());
       if (title == null || !title.startsWith("uitest ") || !title.endsWith(" — " + id())) {
         throw new IllegalStateException("the window title '" + title + "' does not show the progress 'uitest n/N — " + id() + "'");
       }
@@ -840,43 +920,5 @@ final class UiTestSelfChecks {
       super.extractRenderState(graphics, mouseX, mouseY, partialTick);
       graphics.fill(0, 0, this.width, this.height, ProgressHiddenScenario.COLOR);
     }
-  }
-
-  /* The callbacks currently installed on the window: GLFW only returns them when swapping, so swap in nothing and put them back */
-
-  private static GLFWCursorPosCallback cursorCallback(long window) {
-    GLFWCursorPosCallback callback = GLFW.glfwSetCursorPosCallback(window, null);
-    GLFW.glfwSetCursorPosCallback(window, callback);
-    return Objects.requireNonNull(callback, "no cursor position callback");
-  }
-
-  private static GLFWMouseButtonCallback mouseButtonCallback(long window) {
-    GLFWMouseButtonCallback callback = GLFW.glfwSetMouseButtonCallback(window, null);
-    GLFW.glfwSetMouseButtonCallback(window, callback);
-    return Objects.requireNonNull(callback, "no mouse button callback");
-  }
-
-  private static GLFWScrollCallback scrollCallback(long window) {
-    GLFWScrollCallback callback = GLFW.glfwSetScrollCallback(window, null);
-    GLFW.glfwSetScrollCallback(window, callback);
-    return Objects.requireNonNull(callback, "no scroll callback");
-  }
-
-  private static GLFWKeyCallback keyCallback(long window) {
-    GLFWKeyCallback callback = GLFW.glfwSetKeyCallback(window, null);
-    GLFW.glfwSetKeyCallback(window, callback);
-    return Objects.requireNonNull(callback, "no key callback");
-  }
-
-  private static GLFWCharCallback charCallback(long window) {
-    GLFWCharCallback callback = GLFW.glfwSetCharCallback(window, null);
-    GLFW.glfwSetCharCallback(window, callback);
-    return Objects.requireNonNull(callback, "no char callback");
-  }
-
-  private static GLFWWindowFocusCallback focusCallback(long window) {
-    GLFWWindowFocusCallback callback = GLFW.glfwSetWindowFocusCallback(window, null);
-    GLFW.glfwSetWindowFocusCallback(window, callback);
-    return Objects.requireNonNull(callback, "no window focus callback");
   }
 }

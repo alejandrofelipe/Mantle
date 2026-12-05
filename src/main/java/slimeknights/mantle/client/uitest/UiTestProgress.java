@@ -7,7 +7,7 @@ import net.neoforged.neoforge.client.event.RenderGuiEvent;
 import net.neoforged.neoforge.client.event.ScreenEvent;
 import net.neoforged.neoforge.common.NeoForge;
 import org.jspecify.annotations.Nullable;
-import org.lwjgl.glfw.GLFW;
+import org.lwjgl.sdl.SDLVideo;
 
 /**
  * Shows the suite's progress while it runs: a thin vertical bar on the left edge of the window, colored like the XP bar and filling up
@@ -113,7 +113,7 @@ final class UiTestProgress {
       Minecraft mc = Minecraft.getInstance();
       String title = "uitest " + (current + 1) + "/" + total + " — " + scenario;
       long window = mc.getWindow().handle();
-      if (!title.equals(GLFW.glfwGetWindowTitle(window))) {
+      if (!title.equals(SDLVideo.SDL_GetWindowTitle(window))) {
         mc.getWindow().setTitle(title);
       }
     }

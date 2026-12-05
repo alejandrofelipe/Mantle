@@ -5,6 +5,7 @@ import com.mojang.serialization.DynamicOps;
 import com.mojang.serialization.JsonOps;
 import net.minecraft.core.Holder;
 import net.minecraft.core.HolderGetter;
+import net.minecraft.core.HolderLookup;
 import net.minecraft.core.HolderOwner;
 import net.minecraft.core.HolderSet;
 import net.minecraft.core.Registry;
@@ -115,18 +116,25 @@ public final class RegistryJsonOps {
     RegistryOps.RegistryInfoLookup parent = registryOps.lookupProvider;
     return RegistryOps.create(JsonOps.INSTANCE, new RegistryOps.RegistryInfoLookup() {
       @Override
-      public <T> Optional<RegistryOps.RegistryInfo<T>> lookup(ResourceKey<? extends Registry<? extends T>> registryKey) {
-        return parent.<T>lookup(registryKey).map(info -> new RegistryOps.RegistryInfo<>(info.owner(), lazyTagGetter(info.owner(), info.getter()), info.elementsLifecycle()));
+      public <T> Optional<HolderGetter<T>> lookup(ResourceKey<? extends Registry<? extends T>> registryKey) {
+        return parent.<T>lookup(registryKey).map(RegistryJsonOps::lazyTagGetter);
+      }
+
+      @Override
+      public <T> Optional<HolderLookup<T>> fullLookup(ResourceKey<? extends Registry<? extends T>> registryKey) {
+        return parent.fullLookup(registryKey);
       }
     });
   }
 
   /**
-   * Getter answering a missing tag with an unbound named set owned by the registry. {@link HolderSet#emptyNamed} is that set (its contents
+   * Getter answering a missing tag with an unbound named set owned by the parent getter. {@link HolderSet#emptyNamed} is that set (its contents
    * throw, membership and encoding work) and needs no access transformer, so it also works in unit tests.
+   * 26.3: {@code RegistryOps.RegistryInfo} is gone, the getter is its own {@link HolderOwner}; this one serializes what its parent serializes,
+   * so holders and tags of the parent still encode through the wrapped ops.
    */
   @SuppressWarnings("deprecation")
-  private static <T> HolderGetter<T> lazyTagGetter(HolderOwner<T> owner, HolderGetter<T> getter) {
+  private static <T> HolderGetter<T> lazyTagGetter(HolderGetter<T> getter) {
     return new HolderGetter<>() {
       @Override
       public Optional<Holder.Reference<T>> get(ResourceKey<T> id) {
@@ -135,7 +143,12 @@ public final class RegistryJsonOps {
 
       @Override
       public Optional<HolderSet.Named<T>> get(TagKey<T> id) {
-        return Optional.of(getter.get(id).orElseGet(() -> HolderSet.emptyNamed(owner, id)));
+        return Optional.of(getter.get(id).orElseGet(() -> HolderSet.emptyNamed(getter, id)));
+      }
+
+      @Override
+      public boolean canSerialize(HolderOwner<T> owner) {
+        return owner == this || getter.canSerialize(owner);
       }
     };
   }

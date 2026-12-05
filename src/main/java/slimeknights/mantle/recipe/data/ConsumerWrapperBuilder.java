@@ -1,7 +1,6 @@
 package slimeknights.mantle.recipe.data;
 
 import com.google.errorprone.annotations.CanIgnoreReturnValue;
-import net.minecraft.advancements.Advancement;
 import net.minecraft.advancements.AdvancementHolder;
 import net.minecraft.data.recipes.RecipeOutput;
 import net.minecraft.resources.ResourceKey;
@@ -90,17 +89,7 @@ public class ConsumerWrapperBuilder {
   }
 
   /** Recipe output that adds the given conditions to every accepted recipe */
-  private record Wrapped(RecipeOutput original, ICondition[] conditions) implements RecipeOutput {
-    @Override
-    public Advancement.Builder advancement() {
-      return original.advancement();
-    }
-
-    @Override
-    public void includeRootAdvancement() {
-      original.includeRootAdvancement();
-    }
-
+  private record Wrapped(RecipeOutput delegate, ICondition[] conditions) implements DelegatingRecipeOutput {
     @Override
     public void accept(ResourceKey<Recipe<?>> id, Recipe<?> recipe, @Nullable AdvancementHolder advancement) {
       accept(id, recipe, advancement, new ICondition[0]);
@@ -116,7 +105,7 @@ public class ConsumerWrapperBuilder {
         System.arraycopy(this.conditions, 0, merged, 0, this.conditions.length);
         System.arraycopy(conditions, 0, merged, this.conditions.length, conditions.length);
       }
-      original.accept(id, recipe, advancement, merged);
+      delegate.accept(id, recipe, advancement, merged);
     }
   }
 }

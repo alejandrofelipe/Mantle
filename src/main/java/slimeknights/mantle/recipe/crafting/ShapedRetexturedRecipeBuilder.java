@@ -5,6 +5,7 @@ import net.minecraft.advancements.AdvancementHolder;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.data.recipes.RecipeOutput;
+import slimeknights.mantle.recipe.data.DelegatingRecipeOutput;
 import net.minecraft.data.recipes.ShapedRecipeBuilder;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.Identifier;
@@ -78,7 +79,7 @@ public class ShapedRetexturedRecipeBuilder {
   }
 
   /** Recipe output that wraps the built shaped recipe into a {@link ShapedRetexturedRecipe} before forwarding */
-  private record RetexturedOutput(RecipeOutput delegate, Ingredient texture, boolean matchAll) implements RecipeOutput {
+  private record RetexturedOutput(RecipeOutput delegate, Ingredient texture, boolean matchAll) implements DelegatingRecipeOutput {
     @Override
     public void accept(ResourceKey<Recipe<?>> id, Recipe<?> recipe, @Nullable AdvancementHolder advancement) {
       accept(id, recipe, advancement, new ICondition[0]);
@@ -90,14 +91,5 @@ public class ShapedRetexturedRecipeBuilder {
       delegate.accept(id, wrapped, advancement, conditions);
     }
 
-    @Override
-    public net.minecraft.advancements.Advancement.Builder advancement() {
-      return delegate.advancement();
-    }
-
-    @Override
-    public void includeRootAdvancement() {
-      delegate.includeRootAdvancement();
-    }
   }
 }

@@ -64,7 +64,7 @@ public record ResourceOrTagKeyArgument<T>(@Nullable ResourceKey<? extends Regist
   @Override
   public <S> CompletableFuture<Suggestions> listSuggestions(CommandContext<S> context, SuggestionsBuilder builder) {
     if (registry != null && context.getSource() instanceof SharedSuggestionProvider suggestions) {
-      return suggestions.suggestRegistryElements(registry, ElementSuggestionType.ALL, builder, context);
+      return suggestions.suggestRegistryElements(registry, ElementSuggestionType.ALL, builder, context, element -> true);
     }
     return Suggestions.empty();
   }

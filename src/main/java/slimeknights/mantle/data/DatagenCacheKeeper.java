@@ -4,8 +4,8 @@ import com.google.common.annotations.VisibleForTesting;
 import net.minecraft.data.CachedOutput;
 import net.minecraft.data.DataGenerator;
 import net.minecraft.data.DataProvider;
+import net.neoforged.neoforge.data.event.DataGeneratorConfig;
 import net.neoforged.neoforge.data.event.GatherDataEvent;
-import net.neoforged.neoforge.data.event.GatherDataEvent.DataGeneratorConfig;
 import slimeknights.mantle.Mantle;
 
 import org.jspecify.annotations.Nullable;

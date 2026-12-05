@@ -1,7 +1,8 @@
 # Manual input for FindApiRenames.java, MC 26.2 -> MC 26.3 (M9 plan, decision D-TOOL / risk S12:
 # tinkers/docs/superpowers/plans/2026-12-04-m9-26.3-port.md). Regenerate maps/26.3.txt + maps/26.3-members.tsv
 # with Find-ApiRenames.ps1 after editing this file. Lines: '#' comments only (no trailing comments).
-#   class <oldFqn> <newFqn>                          force a class pair ($ = nested class)
+#   class <oldFqn> <newFqn>                          force a class pair ($ = nested class); <newFqn> '-' = removed, never
+#                                                    paired (its nested classes need their own lines)
 #   method|field <oldOwner> <oldName> <oldDesc|*> <newName>   force a member rename (owner = old FQN); <newName> '-' =
 #                                                    removed, never paired (a forced target is never paired again)
 #   hint <owner> <name> <message...>                 printed by Invoke-CompilerRenames.ps1 when a call/override of
@@ -13,12 +14,54 @@
 
 # --- S12: desc-unique pairings that compile and are wrong (measured in the scratch tree: the applier produced them) ---
 # LivingEntity: swingTime/swinging/swingingArm are gone (swing state is private: getCurrentSwing(), isSwinging(),
-# getSwingAnimation(float)); damageCooldownTime is a new, unrelated int field.
+# getSwingAnimation(float)); damageCooldownTime is a new int field with another role (below), never the swing timer.
 field net.minecraft.world.entity.LivingEntity swingTime * -
 hint net.minecraft.world.entity.LivingEntity swingTime removed: swing state is private now, use getCurrentSwing() / isSwinging() / getSwingAnimation(float)
+# LivingEntity#damageCooldownTime takes over the damage cooldown living entities kept in the inherited Entity#invulnerableTime
+# (26.2 LivingEntity: tick decrement ~490, hurt cooldown check/reset ~1270-1290, 20 ticks ~2143; 26.3: the same code on
+# damageCooldownTime ~497, ~1280-1300, ~2176). Entity#invulnerableTime is private in 26.3 (Entity:260; getInvulnerableTime /
+# setInvulnerableTime remain for the entity-wide timer). javac reports 'invulnerableTime has private access in Entity'; the
+# applier renames that spot to damageCooldownTime (a non-living receiver then fails as 'cannot find symbol': decide by hand).
+# Never open invulnerableTime with an access transformer: it compiles and the cooldown reset stops working (plan R1 S17).
+# Users: Tinkers ToolAttackUtil, BleedingEffect, TippedModule, PotionFluidEffect; Mantle ExtraHeartRenderHandler.
+moved net.minecraft.world.entity.Entity invulnerableTime damageCooldownTime
+hint net.minecraft.world.entity.Entity invulnerableTime private now: living entities use LivingEntity#damageCooldownTime, never an AT on invulnerableTime
 # BlockStateBase#blocksMotion is gone (block tags decide it now); isLightPermeable is a new, unrelated ()Z method.
 method net.minecraft.world.level.block.state.BlockBehaviour$BlockStateBase blocksMotion ()Z -
 hint net.minecraft.world.level.block.state.BlockBehaviour$BlockStateBase blocksMotion removed (block tags now): see plan S15, never isLightPermeable()
+
+# --- M9 Phase 0 review of the NeoForge pairs (MC 26.2 + NeoForge 26.2.0.95 -> MC 26.3 + NeoForge 26.3.0.119, javap) ---
+# NeoForge common.brewing.BrewingRecipe (an IBrewingRecipe: Ingredient input, Ingredient ingredient, ItemStack output;
+# isInput/getOutput(ItemStack, ItemStack)) is gone with the whole brewing package; the vanilla crafting.BrewingRecipe it was
+# paired with by its simple name (moved-low-shape 0.00) is a Recipe<BrewingInput> (PotionIngredient, PotionIngredient,
+# ItemStackTemplate). The class rule would point Tinkers' imports at an unrelated class (D-HOOKS: port to brewing recipes).
+class net.neoforged.neoforge.common.brewing.BrewingRecipe -
+# datamaps.builtin.Compostable(float chance, boolean canVillagerCompost) -> VillagerCompostable(boolean canVillagerCompost)
+# (shape-over-name 0.40): the chance moved to vanilla DataComponents.COMPOSTABLE, only the villager flag stayed. The class
+# pair also paired CHANCE_CODEC (decodes a float) with BOOLEAN_CODEC (decodes a boolean); the reject drops both.
+class net.neoforged.neoforge.registries.datamaps.builtin.Compostable -
+# NeoForgeRenderPipelines: neoforge:pipeline/entity_translucent_cull and entity_smooth_cutout_cull are gone (entity
+# pipelines); the free names they were tie-broken to are new item pipelines (ITEM_UNLIT_SNIPPET + GLINT_SNIPPET,
+# neoforge:pipeline/item_translucent_unlit_glint / item_cutout_unlit_glint). Vanilla 26.3 has RenderPipelines.ENTITY_TRANSLUCENT_CULL.
+field net.neoforged.neoforge.client.NeoForgeRenderPipelines ENTITY_TRANSLUCENT_CULL * -
+hint net.neoforged.neoforge.client.NeoForgeRenderPipelines ENTITY_TRANSLUCENT_CULL removed: vanilla RenderPipelines.ENTITY_TRANSLUCENT_CULL, never ITEM_TRANSLUCENT_UNLIT_GLINT
+field net.neoforged.neoforge.client.NeoForgeRenderPipelines ENTITY_SMOOTH_CUTOUT_CULL * -
+hint net.neoforged.neoforge.client.NeoForgeRenderPipelines ENTITY_SMOOTH_CUTOUT_CULL removed (no successor; vanilla has RenderPipelines.ENTITY_CUTOUT_CULL), never ITEM_CUTOUT_UNLIT_GLINT
+# ItemAbilities: axe_strip / axe_scrape / axe_wax_off / shovel_flatten / till are gone (stripping, scraping, wax-off,
+# flattening and tilling are block transformers now: DataComponents.BLOCK_TRANSFORMER, BlockTransformers.AXE / SHOVEL / HOE).
+# The *_DIG abilities they were tie-broken to (name-tiebreak 0.54-0.58) mean "is that tool": IItemExtension#canPerformAction
+# answers AXE_DIG with ItemTags.AXES, HOE_DIG with ItemTags.HOES, SHOVEL_DIG with ItemTags.SHOVELS. Such a rename compiles
+# and changes meaning (Mantle StrippableLogBlock, Tinkers ModifierProvider / HookParityGameTests use them).
+field net.neoforged.neoforge.common.ItemAbilities AXE_STRIP * -
+hint net.neoforged.neoforge.common.ItemAbilities AXE_STRIP removed: stripping is a block transformer now (BlockTransformers.AXE, DataComponents.BLOCK_TRANSFORMER), never AXE_DIG
+field net.neoforged.neoforge.common.ItemAbilities AXE_SCRAPE * -
+hint net.neoforged.neoforge.common.ItemAbilities AXE_SCRAPE removed: scraping is a block transformer now (BlockTransformers.AXE), never AXE_DIG
+field net.neoforged.neoforge.common.ItemAbilities AXE_WAX_OFF * -
+hint net.neoforged.neoforge.common.ItemAbilities AXE_WAX_OFF removed: wax-off is a block transformer now (BlockTransformers.AXE), never AXE_DIG
+field net.neoforged.neoforge.common.ItemAbilities SHOVEL_FLATTEN * -
+hint net.neoforged.neoforge.common.ItemAbilities SHOVEL_FLATTEN removed: flattening is a block transformer now (BlockTransformers.SHOVEL), never SHOVEL_DIG
+field net.neoforged.neoforge.common.ItemAbilities HOE_TILL * -
+hint net.neoforged.neoforge.common.ItemAbilities HOE_TILL removed: tilling is a block transformer now (BlockTransformers.HOE), never HOE_DIG
 
 # --- a rename shadowed by surviving overloads: mulPose(Quaternionfc) -> rotate(Quaternionfc), while mulPose(Matrix4fc)
 # and mulPose(Transformation) remain, so old calls fail as 'no suitable method' (35 Tinkers + 4 Mantle hits). JOML is not in

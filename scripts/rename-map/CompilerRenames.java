@@ -32,10 +32,11 @@ import java.util.zip.ZipFile;
  *       renamed or hinted supertype method that no longer exists - they compile and are never called.</li>
  * </ol>
  * <pre>
- * java CompilerRenames.java --log LOG --members TSV --jar NEW.jar --root DIR[,DIR...] [--apply]
+ * java CompilerRenames.java --log LOG --members TSV --jar NEW.jar[;NEW2.jar] --root DIR[,DIR...] [--apply]
  * </pre>
  * Dry run unless {@code --apply}. Only files under a {@code --root} are edited; all {@code src} trees under the roots are
- * indexed for supertypes (pass Mantle's root too when fixing Tinkers). Exit 0 ok, 1 bad arguments.
+ * indexed for supertypes (pass Mantle's root too when fixing Tinkers); {@code --jar} takes the new MC raw.jar and the new
+ * NeoForge universal jar, so NeoForge locations and supertypes resolve. Exit 0 ok, 1 bad arguments.
  */
 public class CompilerRenames {
   // ---------- inputs ----------
@@ -90,8 +91,9 @@ public class CompilerRenames {
     for (String k : List.of("log", "members", "jar", "root")) if (!opt.containsKey(k)) usage("--" + k + " is required");
     List<Path> roots = new ArrayList<>();
     for (String r : opt.get("root").split(",")) roots.add(Path.of(r.trim()).toAbsolutePath().normalize());
-    for (Path p : List.of(Path.of(opt.get("log")), Path.of(opt.get("members")), Path.of(opt.get("jar"))))
-      if (!Files.isRegularFile(p)) usage("not found: " + p);
+    List<Path> inputs = new ArrayList<>(List.of(Path.of(opt.get("log")), Path.of(opt.get("members"))));
+    for (String j : opt.get("jar").split(";")) if (!j.isBlank()) inputs.add(Path.of(j.trim()));
+    for (Path p : inputs) if (!Files.isRegularFile(p)) usage("not found: " + p);
 
     List<JErr> errs = parseLog(Path.of(opt.get("log")));
     List<Row> rows = new ArrayList<>();
@@ -99,14 +101,14 @@ public class CompilerRenames {
     List<Moved> moves = new ArrayList<>();
     List<Call> calls = new ArrayList<>();
     readMembers(Path.of(opt.get("members")), rows, hints, moves, calls);
-    Map<String, JarCls> jar = readJar(Path.of(opt.get("jar")));
+    Map<String, JarCls> jar = readJar(opt.get("jar"));
     CompilerRenames tool = new CompilerRenames(roots, rows, hints, moves, calls, jar);
     tool.run(errs, apply, opt.get("log"));
   }
 
   static void usage(String error) {
     System.out.println("ERROR: " + error);
-    System.out.println("usage: java CompilerRenames.java --log LOG --members TSV --jar NEW.jar --root DIR[,DIR...] [--apply]");
+    System.out.println("usage: java CompilerRenames.java --log LOG --members TSV --jar NEW.jar[;NEW2.jar] --root DIR[,DIR...] [--apply]");
     System.exit(1);
   }
 
@@ -160,8 +162,14 @@ public class CompilerRenames {
     }
   }
 
-  static Map<String, JarCls> readJar(Path jarPath) throws IOException {
+  /** Class hierarchy of one or more jars ({@code ;}-separated: the new MC raw.jar + the new NeoForge universal jar). */
+  static Map<String, JarCls> readJar(String jars) throws IOException {
     Map<String, JarCls> out = new HashMap<>();
+    for (String j : jars.split(";")) if (!j.isBlank()) readJar(Path.of(j.trim()), out);
+    return out;
+  }
+
+  static void readJar(Path jarPath, Map<String, JarCls> out) throws IOException {
     try (ZipFile z = new ZipFile(jarPath.toFile())) {
       for (var e : Collections.list(z.entries())) {
         if (!e.getName().endsWith(".class")) continue;
@@ -176,7 +184,6 @@ public class CompilerRenames {
           cm.interfaces().stream().map(ClassEntry::asInternalName).toList(), ms));
       }
     }
-    return out;
   }
 
   /** Simple display names of a method descriptor's parameters (int, String, Foo for a/b/Outer$Foo, int[]). */

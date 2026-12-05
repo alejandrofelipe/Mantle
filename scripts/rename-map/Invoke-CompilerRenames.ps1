@@ -6,7 +6,8 @@
   Thin wrapper around CompilerRenames.java (single-file Java program, needs Java 24+; JDK from JAVA_HOME or -Java).
   Inputs: a compile log (Gradle output of compileJava with the flow gate init script, so javac reports every
   attribution error - see COMMANDS.md; each error prints twice in a Gradle log, duplicates are ignored), the member table
-  (maps/<version>-members.tsv) and the TARGET version's jar (supertype hierarchy: NeoForm raw.jar).
+  (maps/<version>-members.tsv) and the TARGET version's jar (supertype hierarchy: NeoForm raw.jar; add the NeoForge
+  universal jar when the table has NeoForge rows - see Find-ApiRenames.ps1 - so NeoForge types resolve).
   It edits only:
     (a) 'cannot find symbol: method|variable X' (also in 'invalid method reference') at the reported line/column, when
         the location type or one of its supertypes (source + jar) has a rename X -> Y with a compatible arity;
@@ -41,7 +42,8 @@
 param(
   [Parameter(Mandatory)] [string] $Log,
   [Parameter(Mandatory)] [string] $Members,
-  [Parameter(Mandatory)] [string] $Jar,
+  # The TARGET jars (',' or ';' separated, or an array): new MC raw.jar [+ new NeoForge universal jar].
+  [Parameter(Mandatory)] [string[]] $Jar,
   [Parameter(Mandatory)] [string[]] $Root,
   [switch] $Apply,
   [string] $Java
@@ -52,7 +54,8 @@ if (-not $Java) {
   $Java = Join-Path $env:JAVA_HOME 'bin/java'
 }
 $roots = @($Root | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
-$javaArgs = @((Join-Path $PSScriptRoot 'CompilerRenames.java'), '--log', $Log, '--members', $Members, '--jar', $Jar, '--root', ($roots -join ','))
+$jars = @($Jar | ForEach-Object { $_ -split '[,;]' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+$javaArgs = @((Join-Path $PSScriptRoot 'CompilerRenames.java'), '--log', $Log, '--members', $Members, '--jar', ($jars -join ';'), '--root', ($roots -join ','))
 if ($Apply) { $javaArgs += '--apply' }
 & $Java @javaArgs
 exit $LASTEXITCODE

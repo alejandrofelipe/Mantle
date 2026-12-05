@@ -17,9 +17,12 @@ import java.util.zip.ZipFile;
  * Jar-to-jar API diff of two Mojang-named Minecraft jars (R4 rename tooling, M7 Phase 0.5a).
  *
  * <pre>
- * java FindApiRenames.java --old OLD.jar --new NEW.jar --out DIR [--overrides FILE] [--prefix net/minecraft/,com/mojang/]
- *                          [--title "MC a -> MC b"]
+ * java FindApiRenames.java --old OLD.jar[;OLD2.jar] --new NEW.jar[;NEW2.jar] --out DIR [--overrides FILE]
+ *                          [--prefix net/minecraft/,com/mojang/] [--title "MC a -> MC b"]
  * </pre>
+ * Several jars per side ({@code ;}) are read as one API: MC raw.jar + NeoForge universal jar with the prefix
+ * {@code net/minecraft/,com/mojang/,net/neoforged/} give one map and one member table for both, and NeoForge descriptors
+ * that name a renamed MC class are remapped through the MC class pairs.
  *
  * Writes into DIR:
  * <ul>
@@ -60,8 +63,14 @@ public class FindApiRenames {
     "PURPLE", "BLUE", "BROWN", "GREEN", "RED", "BLACK"}; // longest prefixes first (LIGHT_GRAY_ before GRAY_)
 
   // ---------- reading ----------
-  static Map<String, Cls> read(Path jar, List<String> prefixes) throws IOException {
+  /** Reads every class under the prefixes from one or more jars ({@code ;}-separated: MC raw.jar + NeoForge universal jar). */
+  static Map<String, Cls> read(String jars, List<String> prefixes) throws IOException {
     Map<String, Cls> out = new HashMap<>();
+    for (String j : jars.split(";")) if (!j.isBlank()) read(Path.of(j.trim()), prefixes, out);
+    return out;
+  }
+
+  static void read(Path jar, List<String> prefixes, Map<String, Cls> out) throws IOException {
     try (ZipFile z = new ZipFile(jar.toFile())) {
       for (var e : Collections.list(z.entries())) {
         String n = e.getName();
@@ -86,7 +95,6 @@ public class FindApiRenames {
         out.put(name, new Cls(name, sup, ifs, cm.flags().has(AccessFlag.ENUM), m, f));
       }
     }
-    return out;
   }
 
   // ---------- names ----------
@@ -248,7 +256,7 @@ public class FindApiRenames {
     }
     if (!opt.containsKey("old") || !opt.containsKey("new") || !opt.containsKey("out")) { usage("--old, --new and --out are required"); return; }
     List<String> prefixes = Arrays.asList(opt.getOrDefault("prefix", "net/minecraft/,com/mojang/").split(","));
-    Map<String, Cls> oldJar = read(Path.of(opt.get("old")), prefixes), newJar = read(Path.of(opt.get("new")), prefixes);
+    Map<String, Cls> oldJar = read(opt.get("old"), prefixes), newJar = read(opt.get("new"), prefixes);
     Path out = Path.of(opt.get("out"));
     Files.createDirectories(out);
 
@@ -809,7 +817,7 @@ public class FindApiRenames {
 
   static void usage(String error) {
     System.out.println("ERROR: " + error);
-    System.out.println("usage: java FindApiRenames.java --old OLD.jar --new NEW.jar --out DIR [--overrides FILE] [--prefix p1,p2] [--title TEXT]");
+    System.out.println("usage: java FindApiRenames.java --old OLD.jar[;OLD2.jar] --new NEW.jar[;NEW2.jar] --out DIR [--overrides FILE] [--prefix p1,p2] [--title TEXT]");
     System.exit(1);
   }
 }

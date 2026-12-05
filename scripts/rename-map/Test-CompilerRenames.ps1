@@ -17,16 +17,17 @@ function Assert-Case([string] $name, [bool] $ok, [string] $detail = '') {
   if ($ok) { Write-Host "PASS  $name" }
   else { $script:failures++; Write-Host "FAIL  $name $(if ($detail) { "-- $detail" })" }
 }
-function New-FixtureJar([string] $dir, [hashtable] $sources, [string] $jar) {
-  $files = foreach ($k in $sources.Keys) {
+function New-FixtureJar([string] $dir, [hashtable] $sources, [string] $jar, [string] $cp) {
+  $files = @(foreach ($k in $sources.Keys) {
     $p = Join-Path $dir "src/$k"
     New-Item -ItemType Directory -Force (Split-Path $p) | Out-Null
     Set-Content -LiteralPath $p -Value $sources[$k]
     $p
-  }
+  })
   $classes = Join-Path $dir 'classes'
   New-Item -ItemType Directory -Force $classes | Out-Null
-  & (Join-Path $env:JAVA_HOME 'bin/javac') -d $classes @files
+  $cpArgs = @(if ($cp) { '-cp'; $cp })
+  & (Join-Path $env:JAVA_HOME 'bin/javac') -d $classes @cpArgs @files
   if ($LASTEXITCODE -ne 0) { throw "javac failed for $dir" }
   [System.IO.Compression.ZipFile]::CreateFromDirectory($classes, $jar)
 }
@@ -304,6 +305,54 @@ public class UsesPose {
   Invoke-Javac3 (Join-Path $tmp 'k3') $k3
   $left4 = @(Get-Content $k3 | Select-String ': error: ' | ForEach-Object { $_.Line.Trim() })
   Assert-Case 'call: recompile leaves only the uncovered argument type and the unrelated owner' ($left4.Count -eq 2 -and ($left4 -join "`n") -match 'UsesPose\.java:17: error: no suitable method found for mulPose\(Vector3f\)' -and ($left4 -join "`n") -match 'UsesPose\.java:24: error: no suitable method found for mulPose\(Quaternionf\)') ($left4 -join "`n")
+
+  # --- NeoForge: one member table from MC + NeoForge jars; -Jar with the NeoForge jar resolves NeoForge types ---
+  $oldNf = Join-Path $tmp 'old-nf.jar'; $newNf = Join-Path $tmp 'new-nf.jar'
+  New-FixtureJar (Join-Path $tmp 'old-nf') $OldNeoApi $oldNf $oldJar
+  New-FixtureJar (Join-Path $tmp 'new-nf') $NewNeoApi $newNf $script:newJar
+  $nfMembers = Join-Path $tmp 'members-nf.tsv'
+  $null = & pwsh -NoProfile -File (Join-Path $PSScriptRoot 'Find-ApiRenames.ps1') -OldJar "$oldJar,$oldNf" -NewJar "$($script:newJar),$newNf" -Out (Join-Path $tmp 'diff-nf') -Overrides $ov -MembersOut $nfMembers -Prefix 'net/minecraft/,net/neoforged/'
+  $nDir = Join-Path $tmp 'client4/src/main/java/client4'
+  New-Item -ItemType Directory -Force $nDir | Out-Null
+  $nFile = Join-Path $nDir 'UsesNeo.java'
+  [System.IO.File]::WriteAllText($nFile, (@'
+package client4;
+
+import net.minecraft.fix.GraphicsExtractor;
+import net.neoforged.fix.BlockScreenEvent;
+
+public class UsesNeo {
+	static class MyEvent extends BlockScreenEvent {
+		@Override
+		public void draw(GraphicsExtractor g) {}
+	}
+
+	int on(BlockScreenEvent e) {
+		return e.getBlockPos();
+	}
+}
+'@).Replace("`r`n", "`n").Replace("`n", "`r`n"))
+  function Invoke-Javac4([string] $out, [string] $log) {
+    New-Item -ItemType Directory -Force $out | Out-Null
+    & (Join-Path $env:JAVA_HOME 'bin/javac') -d $out -cp "$($script:newJar);$newNf" '-XDshould-stop.ifError=FLOW' -Xmaxerrs 1000 $nFile *> $log
+  }
+  function Invoke-Applier4([string] $log, [string] $jars, [switch] $Apply) {
+    $a = @('-NoProfile', '-File', (Join-Path $PSScriptRoot 'Invoke-CompilerRenames.ps1'), '-Log', $log, '-Members', $nfMembers, '-Jar', $jars, '-Root', (Join-Path $tmp 'client4'))
+    if ($Apply) { $a += '-Apply' }
+    $o = & pwsh @a 2>&1 | Out-String
+    [pscustomobject]@{ Exit = $LASTEXITCODE; Out = $o }
+  }
+  $n1 = Join-Path $tmp 'n1.log'
+  Invoke-Javac4 (Join-Path $tmp 'n1') $n1
+  $mcOnly = Invoke-Applier4 $n1 $script:newJar
+  Assert-Case 'neoforge: with the MC jar alone NeoForge types do not resolve (no edit)' ($mcOnly.Exit -eq 0 -and $mcOnly.Out -match 'edits=0 ') $mcOnly.Out
+  $both = Invoke-Applier4 $n1 "$($script:newJar),$newNf" -Apply
+  Assert-Case 'neoforge: call on a NeoForge type renamed from the merged table' ($both.Out -match 'UsesNeo\.java:13  getBlockPos -> getPos  \[a:call BlockScreenEvent desc-unique') $both.Out
+  Assert-Case 'neoforge: override of a NeoForge method whose descriptor names a renamed MC class' ($both.Out -match 'UsesNeo\.java:9  draw -> extract  \[b:override BlockScreenEvent desc-unique' -and $both.Out -match 'edits=2 ') $both.Out
+  $n2 = Join-Path $tmp 'n2.log'
+  Invoke-Javac4 (Join-Path $tmp 'n2') $n2
+  $left5 = @(Get-Content $n2 | Select-String ': error: ')
+  Assert-Case 'neoforge: recompile is clean' ($left5.Count -eq 0) (Get-Content -Raw $n2)
 
   $r = & pwsh -NoProfile -File (Join-Path $PSScriptRoot 'Invoke-CompilerRenames.ps1') -Log (Join-Path $tmp 'nope.log') -Members $script:members -Jar $script:newJar -Root $tmp 2>&1 | Out-String
   Assert-Case 'missing log exits 1' ($LASTEXITCODE -eq 1) $r

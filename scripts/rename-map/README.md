@@ -97,6 +97,15 @@ in order (`classes.tsv` records which rule matched each pair):
 Every semantic swap is printed as a `WARNING` (`warnings.txt`): "same simple name, different shape" and "same FQN,
 different class/shape". Review them before applying.
 
+**NeoForge (M9+).** `-OldJar` / `-NewJar` take several jars (`,` or `;`), read as one API. Pass the MC raw.jar and the
+NeoForge universal jar of each side with `-Prefix 'net/minecraft/,com/mojang/,net/neoforged/'`: one run writes one map and
+one member table for both, and a NeoForge member whose descriptor names a renamed MC class (`RenderPipeline` moved to
+`com.mojang.renderpearl`) is paired through the MC class pairs (a NeoForge-only run lists it as removed). Matching is global,
+so a NeoForge class may pair with an MC class (26.3: NeoForge `BrewingRecipe` → vanilla `BrewingRecipe`, a warning); the MC
+rows and class pairs are unchanged by adding NeoForge (measured on 26.2 → 26.3). NeoForge's `Tags` add "collection without
+a complete old color family" warnings (noise). Give the applier both new jars too (`-Jar <raw.jar>,<universal.jar>`), or
+NeoForge locations and supertypes do not resolve.
+
 **Static fields (M8+), written as `field` rules before the class rules:**
 
 - **moved** — a public static field gone from a class pair whose name **and** remapped descriptor are new in exactly one
@@ -207,8 +216,8 @@ Owner cannot be applied to given types;` + `found: A`, which is. Varargs are not
 the line's). The summary line ends with `calls=<n>` edits.
 
 Known limits: anonymous classes are typed by their `new X(..)` header (a lambda with a block body inside that header
-hides it); enum constant bodies and local classes inside lambdas are not indexed; supertypes outside the jar and the
-roots (NeoForge, libraries) end the chain, so renames inherited through them are missed; removed supertype methods with no
+hides it); enum constant bodies and local classes inside lambdas are not indexed; supertypes outside the jars and the
+roots (libraries; NeoForge unless its universal jar is in `-Jar`) end the chain, so renames inherited through them are missed; removed supertype methods with no
 rename and no `hint` are only visible as unresolved overrides, not as dead overrides.
 
 ## Checking the access transformer (`Find-StaleAccessTransformer.ps1`)

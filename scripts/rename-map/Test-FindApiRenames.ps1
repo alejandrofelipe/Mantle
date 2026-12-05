@@ -19,16 +19,17 @@ function Assert-Case([string] $name, [bool] $ok, [string] $detail = '') {
 }
 
 # Writes {relative path = source} into $dir, compiles it with javac and zips the classes into $jar.
-function New-FixtureJar([string] $dir, [hashtable] $sources, [string] $jar) {
-  $files = foreach ($k in $sources.Keys) {
+function New-FixtureJar([string] $dir, [hashtable] $sources, [string] $jar, [string] $cp) {
+  $files = @(foreach ($k in $sources.Keys) {
     $p = Join-Path $dir "src/$k"
     New-Item -ItemType Directory -Force (Split-Path $p) | Out-Null
     Set-Content -LiteralPath $p -Value $sources[$k]
     $p
-  }
+  })
   $classes = Join-Path $dir 'classes'
   New-Item -ItemType Directory -Force $classes | Out-Null
-  & (Join-Path $env:JAVA_HOME 'bin/javac') -d $classes @files
+  $cpArgs = @(if ($cp) { '-cp'; $cp })
+  & (Join-Path $env:JAVA_HOME 'bin/javac') -d $classes @cpArgs @files
   if ($LASTEXITCODE -ne 0) { throw "javac failed for $dir" }
   [System.IO.Compression.ZipFile]::CreateFromDirectory($classes, $jar)
 }
@@ -146,6 +147,24 @@ try {
 
   $rm2 = & pwsh -NoProfile -File (Join-Path $PSScriptRoot 'Invoke-RenameMap.ps1') -Root $root -Map $mapOut -Apply 2>&1 | Out-String
   Assert-Case 'generated map: second apply is a no-op (COPPER_BLOCK.waxed().exposed() not rewritten again)' ($LASTEXITCODE -eq 0 -and $rm2 -match 'written=0' -and $rm2 -match 'hits=0' -and (Get-Content (Join-Path $root 'src/F.java') -Raw) -eq $fj) $rm2
+
+  # --- M9: NeoForge jar read with the MC jar (one map + one member table; NF descriptors remapped through MC pairs) ---
+  $oldNf = Join-Path $tmp 'old-nf.jar'; $newNf = Join-Path $tmp 'new-nf.jar'
+  New-FixtureJar (Join-Path $tmp 'old-nf') $OldNeoApi $oldNf $oldJar
+  New-FixtureJar (Join-Path $tmp 'new-nf') $NewNeoApi $newNf $newJar
+  $comb = Join-Path $tmp 'out-comb'; $combMem = Join-Path $tmp 'members-comb.tsv'
+  $rc = & pwsh -NoProfile -File $tool -OldJar "$oldJar,$oldNf" -NewJar "$newJar;$newNf" -Out $comb -Overrides $ov -MembersOut $combMem -Prefix 'net/minecraft/,net/neoforged/' 2>&1 | Out-String
+  $mcOld = [int]([regex]::Match($r, 'old=(\d+)').Groups[1].Value)
+  Assert-Case 'merge: two jars per side (, and ; separators) read as one API (MC classes + 1 NeoForge class)' ($LASTEXITCODE -eq 0 -and $rc -match "old=$($mcOld + 1) new=") $rc
+  $cm = Get-Content $combMem -Raw
+  Assert-Case 'merge: NeoForge member rename in the same table' ($cm -match "method`tnet/neoforged/fix/BlockScreenEvent`tnet/neoforged/fix/BlockScreenEvent`tgetBlockPos`tgetPos`t\(\)I`t\(\)I`t0`tdesc-unique") $cm
+  Assert-Case 'merge: NeoForge descriptor remapped through the MC class pair (draw(Graphics) -> extract(GraphicsExtractor))' ($cm -match "method`tnet/neoforged/fix/BlockScreenEvent`tnet/neoforged/fix/BlockScreenEvent`tdraw`textract`t\(Lnet/minecraft/fix/Graphics;\)V`t\(Lnet/minecraft/fix/GraphicsExtractor;\)V`t0`tdesc-unique") $cm
+  $mcRows = @(Get-Content $memOut | Select-Object -Skip 1)
+  $combMcRows = @(Get-Content $combMem | Select-Object -Skip 1 | Where-Object { ($_ -split "`t")[1] -notlike 'net/neoforged/*' })
+  Assert-Case 'merge: the MC rows are the same as in the MC-only run' (($mcRows -join "`n") -eq ($combMcRows -join "`n")) (Compare-Object $mcRows $combMcRows | Out-String)
+  $nfOnly = Join-Path $tmp 'out-nf-only'
+  $null = & pwsh -NoProfile -File $tool -OldJar $oldNf -NewJar $newNf -Out $nfOnly -Prefix 'net/neoforged/' 2>&1
+  Assert-Case 'control: a NeoForge-only run cannot pair draw (descriptor names the renamed MC class)' ((Get-Content (Join-Path $nfOnly 'members.tsv') -Raw) -notmatch "`tdraw`t" -and (Get-Content (Join-Path $nfOnly 'removed.tsv') -Raw) -match "(?m)^method`tnet/neoforged/fix/BlockScreenEvent`tdraw\(Lnet/minecraft/fix/Graphics;\)V") (Get-Content (Join-Path $nfOnly 'members.tsv') -Raw)
 
   # bad overrides
   Set-Content -LiteralPath $ov -Value 'class net.minecraft.fix.Nope net.minecraft.fix.Graphics'

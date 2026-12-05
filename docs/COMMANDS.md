@@ -434,6 +434,17 @@ From M8 (MC 26.2) two more mechanical groups are covered (README "Map format" / 
 Baseline proof on Mantle (M8 Phase 0.5a, flow gate, unique errors): 114 → 80 after the map (13 class hits + 2 `field` hits,
 0 string hits) → 46 after one applier pass (33 `moved` + 4 member edits; second pass: 0 edits).
 
+From M9 (MC 26.3, D-TOOL) the jar diff also covers **NeoForge** and the applier two more cases (README "Renames shadowed by
+a surviving overload"): pass both jars per side to one run — `-OldJar "<old raw.jar>,<old neoforge-*-universal.jar>"
+-NewJar "<new raw.jar>,<new neoforge-*-universal.jar>" -Prefix 'net/minecraft/,com/mojang/,net/neoforged/'` (universal jars
+under `C:\Users\aleja\scoop\apps\gradle\current\.gradle\caches\modules-2\files-2.1\net.neoforged\neoforge\<version>\`) — so
+one `maps/<v>.txt` + one member table hold both (NeoForge descriptors naming a renamed MC class are remapped through the MC
+pairs; the MC rows are byte-identical to an MC-only run), and give the applier both new jars (`-Jar "<new raw.jar>,<new
+universal.jar>"`) so NeoForge types and supertypes resolve. **`call` lines** (`call <owner> <method> <argTypes> <newName>`)
+rename a call javac rejects as `no suitable method found for m(A)` because another overload survives
+(`PoseStack#mulPose(Quaternionf)` → `rotate`); **`-` lines** (`field|method <owner> <name> <desc|*> -`) reject a wrong
+desc-unique pairing that would compile (26.3: `LivingEntity#swingTime`, `BlockStateBase#blocksMotion`).
+
 ## Git (port workflow)
 
 The `1.21.1` branch already exists. The plan commits after every green step.

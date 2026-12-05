@@ -18,6 +18,10 @@
     removed.tsv   classes and members that vanished without a candidate (input for the manual part of a port)
   -MapOut / -MembersOut copy map.txt / members.tsv to their committed place (maps/<version>.txt,
   maps/<version>-members.tsv). Exit code: the program's (0 ok, 1 bad arguments, 2 bad overrides file).
+  NeoForge (M9+): pass both jars per side and add its prefix, so one run writes one map and one member table for MC and
+  NeoForge (NeoForge descriptors naming a renamed MC class are remapped through the MC class pairs):
+    -OldJar <old raw.jar>,<old neoforge universal.jar> -NewJar <new raw.jar>,<new neoforge universal.jar>
+    -Prefix 'net/minecraft/,com/mojang/,net/neoforged/'
 
 .EXAMPLE
   pwsh -NoProfile -File Find-ApiRenames.ps1 -OldJar <1.21.11 raw.jar> -NewJar <26.1.2 raw.jar> `
@@ -26,8 +30,9 @@
 #>
 [CmdletBinding()]
 param(
-  [Parameter(Mandatory)] [string] $OldJar,
-  [Parameter(Mandatory)] [string] $NewJar,
+  # One or more jars read as one API (',' or ';' separated, or an array): MC raw.jar + NeoForge universal jar.
+  [Parameter(Mandatory)] [string[]] $OldJar,
+  [Parameter(Mandatory)] [string[]] $NewJar,
   [Parameter(Mandatory)] [string] $Out,
   [string] $Overrides,
   [string] $MapOut,
@@ -40,14 +45,16 @@ param(
   [string] $Java
 )
 $ErrorActionPreference = 'Stop'
-foreach ($p in @($OldJar, $NewJar) + @(if ($Overrides) { $Overrides })) {
+$oldJars = @($OldJar | ForEach-Object { $_ -split '[,;]' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+$newJars = @($NewJar | ForEach-Object { $_ -split '[,;]' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+foreach ($p in $oldJars + $newJars + @(if ($Overrides) { $Overrides })) {
   if (-not (Test-Path -LiteralPath $p -PathType Leaf)) { Write-Host "ERROR: not found: $p"; exit 1 }
 }
 if (-not $Java) {
   if (-not $env:JAVA_HOME) { Write-Host 'ERROR: set JAVA_HOME to a JDK 24+ (or pass -Java)'; exit 1 }
   $Java = Join-Path $env:JAVA_HOME 'bin/java'
 }
-$javaArgs = @((Join-Path $PSScriptRoot 'FindApiRenames.java'), '--old', $OldJar, '--new', $NewJar, '--out', $Out, '--prefix', $Prefix)
+$javaArgs = @((Join-Path $PSScriptRoot 'FindApiRenames.java'), '--old', ($oldJars -join ';'), '--new', ($newJars -join ';'), '--out', $Out, '--prefix', $Prefix)
 if ($Overrides) { $javaArgs += @('--overrides', $Overrides) }
 if ($Title) { $javaArgs += @('--title', $Title) }
 if ($Explain) { $javaArgs += @('--explain', $Explain) }

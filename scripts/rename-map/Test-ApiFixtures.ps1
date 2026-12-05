@@ -178,3 +178,13 @@ public record CuboidModel(String parent, Object geometry, Boolean ambientOcclusi
 '@
 }
 foreach ($k in $JomlFix.Keys) { $OldApi[$k] = $JomlFix[$k]; $NewApi[$k] = $JomlFix[$k] }
+
+# M9 NeoForge: a second jar per side (net.neoforged.fix, compiled against the MC fixture of the same side) read together with
+# the MC jar (-OldJar mc,nf -NewJar mc,nf). BlockScreenEvent#draw(Graphics) -> extract(GraphicsExtractor) pairs only when the
+# MC class pair Graphics -> GraphicsExtractor remaps the descriptor; getBlockPos -> getPos pairs either way.
+$OldNeoApi = @{
+  'net/neoforged/fix/BlockScreenEvent.java' = 'package net.neoforged.fix; public class BlockScreenEvent { public void draw(net.minecraft.fix.Graphics g) {} public int getBlockPos() { return 0; } public boolean isCanceled() { return false; } }'
+}
+$NewNeoApi = @{
+  'net/neoforged/fix/BlockScreenEvent.java' = 'package net.neoforged.fix; public class BlockScreenEvent { public void extract(net.minecraft.fix.GraphicsExtractor g) {} public int getPos() { return 0; } public boolean isCanceled() { return false; } }'
+}

@@ -173,7 +173,10 @@ $clientLogChecks = [ordered]@{
   'Missing FluidModel' = 'Missing FluidModel'
   # vanilla's messages (SpriteResourceLoader, MaterialBaker); not a bare "missing texture", which item_atlas_grid logs for every passing sign
   'missing textures' = '(?i)(using missing texture|missing texture(s| references) in model)'
-  'shader errors' = '(?i)(shader.*(compile|link).*(error|fail)|failed to (compile|link) shader)'
+  # up to 26.2: "... shader ... compile/link ... error"; 26.3 (PipelineBuilder, GlPipelineRecompiler, ShaderManager): "Couldn't compile
+  # pipeline (...)", "Couldn't compile program for pipeline ...", "Couldn't compile vertex shader for pipeline (...)", "Couldn't find
+  # source for VERTEX shader (...)", "Failed to load optional shader programs:" (a failed pipeline is skipped: its geometry vanishes)
+  'shader errors' = '(?i)(shader.*(compile|link).*(error|fail)|failed to (compile|link) shader|couldn''t compile (pipeline|program for pipeline|\S+ shader for pipeline)|couldn''t find source for \S+ shader|failed to load (optional|required) shader programs)'
   'Error executing task (FATAL)' = 'Error executing task'
 }
 function Get-ClientLogFindings([string]$Log) {

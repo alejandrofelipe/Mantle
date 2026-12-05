@@ -73,6 +73,32 @@ try {
   Assert-True 'client log checks: vanilla missing texture counted, a passing item_atlas_grid line not' ($cl['missing textures'].count -eq 1 -and $cl['missing textures'].first[0] -match 'Using missing texture') ($cl['missing textures'] | ConvertTo-Json -Compress)
   Assert-True 'client log hits: the three checks with hits' ((@(Get-ClientLogHits $cl) -join ',') -eq 'Duplicate sprite=1,missing textures=1,Error executing task (FATAL)=1') (@(Get-ClientLogHits $cl) -join ',')
   Assert-True 'client log hits: a clean log (with a passing item_atlas_grid line) has none' (@(Get-ClientLogHits (Get-ClientLogFindings (Join-Path $fx 'uitest-latest-clean.log'))).Count -eq 0)
+  # shader errors: the 26.3 messages (synthetic lines, exact text of PipelineBuilder / GlPipelineRecompiler / ShaderManager), one log each
+  $shaderLog = Join-Path $root 'shader\latest.log'
+  New-Item -ItemType Directory -Force (Split-Path $shaderLog) | Out-Null
+  $shaderHits = [ordered]@{
+    'pipeline' = "[05dez.2026 19:48:01.000] [Render thread/ERROR] [com.mojang.renderpearl.frontend.shaders.PipelineBuilder/]: Couldn't compile pipeline (mantle:pipeline/block_entity_emissive): "
+    'program' = "[05dez.2026 19:48:01.000] [Render thread/ERROR] [com.mojang.renderpearl.backend.opengl.GlPipelineRecompiler/]: Couldn't compile program for pipeline mantle:pipeline/block_entity_emissive"
+    'stage' = "[05dez.2026 19:48:01.000] [Render thread/ERROR] [com.mojang.renderpearl.backend.opengl.GlPipelineRecompiler/]: Couldn't compile fragment shader for pipeline (mantle:pipeline/block_entity_emissive): 0:12(3): error: syntax error"
+    'source' = "[05dez.2026 19:48:01.000] [Render thread/ERROR] [com.mojang.renderpearl.frontend.shaders.PipelineBuilder/]: Couldn't find source for VERTEX shader (mantle:core/block_entity_emissive)"
+    'optional' = "[05dez.2026 19:48:01.000] [Render thread/WARN] [net.minecraft.client.renderer.ShaderManager/]: Failed to load optional shader programs:"
+    'pre-26.3 pattern kept' = '[27jun.2026 21:31:41.275] [Render thread/ERROR] [net.minecraft.client.renderer.ShaderManager/]: Failed to compile shader rendertype_entity_translucent_emissive'
+  }
+  foreach ($k in $shaderHits.Keys) {
+    Set-Content -LiteralPath $shaderLog -Value @('[05dez.2026 19:48:00.000] [Render thread/INFO] [Mantle/]: uitest: start', $shaderHits[$k], ' - mantle:pipeline/block_entity_emissive')
+    $hits = @(Get-ClientLogHits (Get-ClientLogFindings $shaderLog)) -join ','
+    Assert-True "client log checks: shader error ($k) counted once" ($hits -eq 'shader errors=1') $hits
+  }
+  # benign shader lines of real 26.2 / 26.3 client logs must not count
+  Set-Content -LiteralPath $shaderLog -Value @(
+    '[05dez.2026 19:47:59.302] [Render thread/INFO] [net.minecraft.client.Minecraft/]: Using graphics device extensions: GL_ARB_multi_draw_indirect, GL_ARB_shader_draw_parameters, GL_KHR_debug'
+    '[05dez.2026 19:48:08.286] [Render thread/WARN] [net.minecraft.client.renderer.ShaderManager/]: Requested post effect does not exist: minecraft:end_of_frame'
+    '[05dez.2026 19:47:58.403] [modloading-worker-0/DEBUG] [net.neoforged.fml.javafmlmod.AutomaticEventSubscriber/LOADING]: Subscribing method static void slimeknights.mantle.client.render.MantleShaders.registerPipelines(net.neoforged.neoforge.client.event.RegisterRenderPipelinesEvent) to the event bus of mod mantle'
+    '[30nov.2026 19:44:17.151] [ForkJoinPool.commonPool-worker-6/DEBUG] [net.neoforged.fml.loading.moddiscovery.locators.GameLocator/]: Masking access to assets/minecraft/shaders/core/blit_screen.fsh since it''s from a different Minecraft distribution.'
+    '[27jun.2026 21:31:41.275] [Render thread/WARN] [net.minecraft.client.renderer.ShaderInstance/]: Shader rendertype_entity_translucent_emissive could not find sampler named Sampler2 in the specified shader program.'
+  )
+  $hits = @(Get-ClientLogHits (Get-ClientLogFindings $shaderLog)) -join ','
+  Assert-True 'client log checks: benign shader lines (extensions, missing post effect, pipeline registration, masked shader assets, missing sampler) not counted' ($hits -eq '') $hits
 
   $lock = Test-SessionLocked
   Assert-True 'lock probe returns a verdict' ($null -ne $lock -and $lock.Contains('locked') -and $lock.Contains('inputDesktop')) ($lock | ConvertTo-Json -Compress)

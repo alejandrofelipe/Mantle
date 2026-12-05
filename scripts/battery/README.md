@@ -35,7 +35,10 @@ pwsh -NoProfile -File "...\Invoke-Battery.ps1" -Repo "...\tinkers" -Tier 4
 
 - **Client-log checks after every uitest step** (T2 and T3 slices too, COMMANDS.md "Client log checks" and the result-reading
   rule): `Duplicate sprite`, `Can't create item stack`, creative tab duplicates, `Error drawing entity`, `Missing FluidModel`,
-  vanilla's missing texture messages, shader errors and a `FATAL` `Error executing task` must all be 0. Any hit makes the step
+  vanilla's missing texture messages, shader errors (up to 26.2 a `shader … compile/link … error/fail` line; 26.3 `Couldn't
+  compile pipeline`, `Couldn't compile program for pipeline`, `Couldn't compile <stage> shader for pipeline`, `Couldn't find
+  source for <TYPE> shader`, `Failed to load optional/required shader programs`: a pipeline that fails is skipped and its
+  geometry vanishes) and a `FATAL` `Error executing task` must all be 0. Any hit makes the step
   red (exit 1, record `red`) even when Gradle exited 0 and `uitest-results.json` says `ok`; a client log older than the step is
   not read.
 
